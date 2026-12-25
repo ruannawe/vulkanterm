@@ -309,6 +309,11 @@ impl AppState {
                             }
                         }
                         if alt != s.screen().alternate_screen() {
+                            if focused {
+                                state.wheel = Default::default();
+                                state.mouse_button = None;
+                                state.scroll_slide = Default::default();
+                            }
                             pane.selection = Default::default();
                         } else {
                             pane.selection.prune(s.screen())

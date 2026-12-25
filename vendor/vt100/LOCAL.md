@@ -5,3 +5,5 @@ Local changes also cover OSC 8 metadata in perform.rs, screen.rs and row.rs, pro
 OSC 133 metadata also stores the input column and optional exit status and duration on prompt rows. The renderer reads the live input independently of the scrollback viewport. Row clearing drops the annotations and reflow carries them with the prompt where the column still fits.
 
 Selection and reflow marks use retained row indices (usize) and cell columns (u16). Add the visible row to Screen::viewport_index() to obtain its index. Screen::selection_text reads inclusive endpoints without moving the viewport. Reflow remaps those indices and discards evicted marks. Screen::content_end_row bounds Select All at the last occupied row or cursor. Screen::clear_buffer retains the primary cursor row and leaves alternate screens untouched.
+
+DEC private mode 1007 defaults to enabled. DECSET and DECRST toggle it, and both RIS and DECSTR restore this specific default. The DECSTR handler only resets alternate scroll. vt-shell answers the corresponding DECRQM query. vt-app translates wheel steps to cursor keys on the alternate screen when mouse reporting is inactive.

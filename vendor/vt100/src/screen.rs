@@ -5,6 +5,7 @@ const MODE_APPLICATION_KEYPAD: u8 = 0b0000_0001;
 const MODE_APPLICATION_CURSOR: u8 = 0b0000_0010;
 const MODE_HIDE_CURSOR: u8 = 0b0000_0100;
 const MODE_ALTERNATE_SCREEN: u8 = 0b0000_1000;
+const MODE_ALTERNATE_SCROLL: u8 = 0b0100_0000;
 const MODE_BRACKETED_PASTE: u8 = 0b0001_0000;
 
 /// The xterm mouse handling mode currently in use.
@@ -79,7 +80,7 @@ impl Screen {
             attrs: crate::attrs::Attrs::default(),
             saved_attrs: crate::attrs::Attrs::default(),
 
-            modes: 0,
+            modes: MODE_ALTERNATE_SCROLL,
             link: None,
             mouse_protocol_mode: MouseProtocolMode::default(),
             mouse_protocol_encoding: MouseProtocolEncoding::default(),
@@ -135,6 +136,15 @@ impl Screen {
             }
         }
         Some(text)
+    }
+
+    /// DEC private mode 1007. Mouse tracking takes priority over arrow emulation.
+    pub fn alternate_scroll(&self) -> bool {
+        self.modes & MODE_ALTERNATE_SCROLL != 0
+    }
+
+    pub(crate) fn reset_alternate_scroll(&mut self) {
+        self.set_mode(MODE_ALTERNATE_SCROLL);
     }
 
     /// SGR mouse coordinates in pixels (DECSET 1016).
@@ -1309,6 +1319,7 @@ impl Screen {
                     self.alternate_grid.clear();
                     self.enter_alternate_grid();
                 }
+                [1007] => self.set_mode(MODE_ALTERNATE_SCROLL),
                 [1016] => self.set_mode(32),
                 [2004] => self.set_mode(MODE_BRACKETED_PASTE),
                 _ => unhandled(self),
@@ -1350,6 +1361,7 @@ impl Screen {
                     self.exit_alternate_grid();
                     self.decrc();
                 }
+                [1007] => self.clear_mode(MODE_ALTERNATE_SCROLL),
                 [1016] => self.clear_mode(32),
                 [2004] => self.clear_mode(MODE_BRACKETED_PASTE),
                 _ => unhandled(self),

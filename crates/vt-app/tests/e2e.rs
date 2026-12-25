@@ -168,6 +168,11 @@ line_height = 1.4
         .env("SHELL", "/bin/sh")
         .env("HOME", root)
         .env("PS1", "")
+        .env_remove("TMUX")
+        .env_remove("TMUX_PANE")
+        .env_remove("LESS")
+        .env_remove("LESSOPEN")
+        .env_remove("LESSCLOSE")
         .env_remove("ZDOTDIR")
         .env_remove("PROMPT_COMMAND")
         .env_remove("PS0")
@@ -453,6 +458,46 @@ line_height = 1.4
     marker("explicit link");
     send("@probe:hover");
     marker("link checked");
+    if std::env::var_os("VT_TEST_TUIS").is_some() {
+        let lines = (1..=100)
+            .map(|n| format!("LESS_{n:03}\n"))
+            .collect::<String>();
+        fs::write(root.join("pager.txt"), lines).unwrap();
+        fs::write(root.join("edit.txt"), "VIM_START\n").unwrap();
+        send(r"printf '\033[2J\033[HPRIMARY_BUFFER\n'; less pager.txt && echo LESS_OK");
+        marker("alternate LESS_001");
+        send("@probe:down");
+        marker("alternate LESS_004");
+        send("@probe:up");
+        wait_for("pager returned to first row", || {
+            fs::read_to_string(&log)
+                .unwrap()
+                .split_once("wheel sent up")
+                .is_some_and(|(_, after)| after.lines().any(|l| l == "alternate LESS_001"))
+        });
+        send("@probe:quit-less");
+        marker("restored LESS_OK");
+        send("vim -Nu NONE -i NONE -n --noplugin edit.txt && echo VIM_OK");
+        marker("alternate VIM_START");
+        send("@probe:vim-edit");
+        marker("restored VIM_OK");
+        assert_eq!(
+            fs::read_to_string(root.join("edit.txt")).unwrap(),
+            "VIM_STARXT\n"
+        );
+        send(
+            r#"tmux -S "$HOME/test.sock" -f /dev/null new-session 'echo TMUX_READY; read answer; echo "$answer" > tmux.txt' && echo TMUX_OK"#,
+        );
+        marker("alternate TMUX_READY");
+        send("through-multiplexer");
+        marker("restored TMUX_OK");
+        send("@probe:after-tui");
+        marker("local scroll restored");
+        assert_eq!(
+            fs::read_to_string(root.join("tmux.txt")).unwrap(),
+            "through-multiplexer\n"
+        );
+    }
     send("seq 50050 && echo END_FULL");
     marker("pty END_FULL");
     send("@probe:full");

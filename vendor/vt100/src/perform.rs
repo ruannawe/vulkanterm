@@ -183,6 +183,9 @@ impl<CB: crate::callbacks::Callbacks> vte::Perform for WrappedScreen<CB> {
                     );
                 }
             },
+            Some(b'!') if c == 'p' && intermediates.len() == 1 => {
+                self.screen.reset_alternate_scroll();
+            }
             Some(i) => {
                 self.callbacks.unhandled_csi(
                     &mut self.screen,

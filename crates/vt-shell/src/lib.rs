@@ -115,6 +115,14 @@ impl vt100::Callbacks for Hooks {
         params: &[&[u16]],
         c: char,
     ) {
+        if i == Some(b'?') && j == Some(b'$') && c == 'p' && matches!(params, [&[1007]]) {
+            self.replies.extend(if s.alternate_scroll() {
+                b"\x1b[?1007;1$y"
+            } else {
+                b"\x1b[?1007;2$y"
+            });
+            return;
+        }
         // Fish uses primary device attributes as the end of its capability probe.
         if i.is_none() && j.is_none() && c == 'c' && matches!(params, [] | [&[0]]) {
             self.replies.extend(b"\x1b[?1;2c");
@@ -497,6 +505,20 @@ mod tests {
         assert_eq!(st.directory, "/tmp");
         assert!(st.command.starts_with("Exit 1 "));
     }
+    #[test]
+    fn alternate_scroll_can_be_queried_disabled_and_reset() {
+        for reset in [b"\x1b[!p".as_slice(), b"\x1bc"] {
+            let mut p = vt100::Parser::new_with_callbacks(5, 20, 0, Hooks::default());
+            for b in b"\x1b[?1007$p\x1b[?1007l\x1b[?1007$p" {
+                p.process(&[*b]);
+            }
+            assert_eq!(p.callbacks().replies, b"\x1b[?1007;1$y\x1b[?1007;2$y");
+            assert!(!p.screen().alternate_scroll());
+            p.process(reset);
+            assert!(p.screen().alternate_scroll());
+        }
+    }
+
     #[test]
     fn callbacks_handle_fragmented_queries() {
         let mut p = vt100::Parser::new_with_callbacks(5, 20, 0, Hooks::default());

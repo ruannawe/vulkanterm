@@ -16,6 +16,9 @@ pkgs.mkShell {
     pkg-config
     glslang
     weston
+    vim
+    less
+    tmux
     ffmpeg
     bashInteractive
     zsh

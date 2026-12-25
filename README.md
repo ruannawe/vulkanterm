@@ -64,6 +64,8 @@ Right-click a pane to open its [context menu](docs/visual/context.png). Copy, pa
 
 Drag to select, double-click a word, or triple-click a line. Scroll while dragging to select across multiple screens. On the main grid, selections follow text as it wraps on resize. If either endpoint falls out of retained history, the selection clears. Shift+click and Shift+Arrow extend a selection. Hold Shift to select when a terminal application captures the mouse. Ctrl+click opens HTTP(S) links with `xdg-open`.
 
+In full-screen programs such as `less`, scrolling sends arrow keys unless the program captures the mouse or disables alternate scrolling. In the shell, scrolling moves through the terminal history.
+
 Ctrl+C and Ctrl+D reach the running program. Ctrl+D at an empty prompt can exit the shell. Paste accepts up to 1 MiB of UTF-8 text and converts line breaks and tabs to spaces unless the application enables bracketed paste.
 
 ## Configuration
@@ -94,10 +96,10 @@ The [Wayland app](crates/vt-app) coordinates the [Vulkan renderer](crates/vt-gpu
 
 ```sh
 nix-shell --run 'cargo test --locked --release --workspace'
-nix-shell --run 'VT_TEST_SHELLS=1 cargo test --locked --release -p vulkanterm --features e2e --test e2e -- --ignored --nocapture'
+nix-shell --run 'VT_TEST_TUIS=1 VT_TEST_SHELLS=1 cargo test --locked --release -p vulkanterm --features e2e --test e2e -- --ignored --nocapture'
 ```
 
-The end-to-end test runs under an isolated Weston compositor with a temporary configuration. It exercises real shells, selection, clipboard, and scrollback. Screenshots and measurements are written to `target/tmp/vulkanterm-e2e/`. The [test guide](docs/e2e.md), [design notes](docs/design-ux.md), [settings comparison](docs/metalterm-config.md), and [Vulkan backend notes](docs/vulkan-backend.md) are in Portuguese.
+The end-to-end test runs under an isolated Weston compositor with a temporary configuration. It exercises real shells, selection, clipboard, and scrollback. With `VT_TEST_TUIS=1`, it also runs less, Vim, and tmux from the Nix development shell. Screenshots and measurements are written to `target/tmp/vulkanterm-e2e/`. The [test guide](docs/e2e.md), [design notes](docs/design-ux.md), [settings comparison](docs/metalterm-config.md), and [Vulkan backend notes](docs/vulkan-backend.md) are in Portuguese.
 
 ## Credits
 

@@ -8,6 +8,15 @@ Use o comando do [README](../README.md#development-and-testing). Fora do Nix, in
 
 A execução normal de `cargo test` dispensa o compositor. A opção `--features e2e` compila a instrumentação e `--ignored` seleciona o teste gráfico. Apenas o processo criado pelo teste recebe `VT_E2E_REDRAWS` para forçar os redesenhos.
 
+## Aplicativos em tela alternativa
+
+Com `VT_TEST_TUIS=1`, a suíte também exige `less`, `vim`, `tmux` e terminfo para `xterm-256color`. O ambiente Nix inclui os três programas. O teste usa arquivos temporários e um socket exclusivo para o tmux.
+
+- No less, verifica a primeira linha após rolar três linhas para baixo e voltar com a roda.
+- No Vim, entra em modo de inserção, move o cursor com a seta esquerda, insere um caractere, salva e confere o arquivo.
+- No tmux, passa texto por uma sessão temporária e compara o arquivo recebido.
+- Após cada saída, confere se o conteúdo anterior da tela principal continua visível. No final, a roda deve voltar a percorrer o histórico local por três linhas e retornar ao fim.
+
 ## O que o teste verifica
 
 1. O teste inicia `/bin/sh` com diretório pessoal temporário. Eventos sintéticos passam pelo codificador de teclas e pelo PTY para executar `printf` e `stty size`. O teste não cobre o recebimento de eventos de um teclado físico no Wayland. O último escape ativa o modo de setas de aplicativo e sinaliza que a saída inicial está completa.

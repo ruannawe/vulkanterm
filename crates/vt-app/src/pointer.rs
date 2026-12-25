@@ -118,6 +118,24 @@ impl Selection {
     }
 }
 
+fn wheel_arrows(screen: &vt_shell::Screen, delta: isize) -> Option<Vec<u8>> {
+    if !screen.alternate_screen()
+        || !screen.alternate_scroll()
+        || screen.mouse_protocol_mode() != vt_shell::MouseProtocolMode::None
+        || delta == 0
+    {
+        return None;
+    }
+    let prefix = if screen.application_cursor() {
+        b'O'
+    } else {
+        b'['
+    };
+    let direction = if delta > 0 { b'A' } else { b'B' };
+    // Bound a single compositor event even for an extreme touchpad delta.
+    Some([0x1b, prefix, direction].repeat(delta.unsigned_abs().min(64)))
+}
+
 #[derive(Default)]
 pub struct Wheel(f64);
 impl Wheel {
@@ -511,6 +529,14 @@ impl AppState {
             }
             Axis { vertical, .. } => {
                 let delta = self.wheel.rows(*vertical, grid.logical_row_height());
+                if screen.alternate_screen() {
+                    if !self.mods.shift {
+                        if let Some(keys) = wheel_arrows(screen, delta) {
+                            self.send_input(&keys);
+                        }
+                    }
+                    return;
+                }
                 if delta != 0 {
                     let before = screen.scrollback();
                     self.scroll_history(delta);
@@ -686,6 +712,24 @@ mod tests {
         assert!(!selection.contains((2, 2)));
         assert!(!selection.extend((0, 2)));
     }
+    #[test]
+    fn alternate_wheel_obeys_application_modes() {
+        let mut parser = vt100::Parser::new(4, 10, 10);
+        assert!(wheel_arrows(parser.screen(), 1).is_none());
+        parser.process(b"\x1b[?1049h");
+        assert_eq!(wheel_arrows(parser.screen(), 2).unwrap(), b"\x1b[A\x1b[A");
+        parser.process(b"\x1b[?1h");
+        assert_eq!(wheel_arrows(parser.screen(), -1).unwrap(), b"\x1bOB");
+        parser.process(b"\x1b[?1002;1006h");
+        assert!(wheel_arrows(parser.screen(), 1).is_none());
+        parser.process(b"\x1b[?1002;1007l");
+        assert!(wheel_arrows(parser.screen(), 1).is_none());
+        parser.process(b"\x1b[?1007h");
+        assert_eq!(wheel_arrows(parser.screen(), 1).unwrap(), b"\x1bOA");
+        parser.process(b"\x1b[?1049l");
+        assert!(wheel_arrows(parser.screen(), -1).is_none());
+    }
+
     #[test]
     fn touchpad_combines_fractional_steps() {
         let mut wheel = Wheel::default();

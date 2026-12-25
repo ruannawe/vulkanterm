@@ -33,6 +33,19 @@ impl Probe {
         eprintln!("submitted");
         if self.remaining == 0 {
             let contents = screen.contents();
+            if screen.alternate_screen() {
+                if let Some(first @ ("LESS_001" | "LESS_004" | "VIM_START" | "TMUX_READY")) =
+                    contents.lines().next()
+                {
+                    eprintln!("alternate {first}");
+                }
+            } else if contents.lines().any(|line| line == "PRIMARY_BUFFER") {
+                for marker in ["LESS_OK", "VIM_OK", "TMUX_OK"] {
+                    if contents.lines().any(|line| line == marker) {
+                        eprintln!("restored {marker}");
+                    }
+                }
+            }
             if screen.hyperlink(0, 0) == Some("https://example.org") {
                 eprintln!("explicit link");
             }
@@ -474,6 +487,39 @@ impl crate::AppState {
                 assert!(self.menu_enabled(crate::context::Action::Paste));
                 self.probe_click((500., 182.));
             }
+            "after-tui" => {
+                let screen = self.active.session.as_ref().unwrap().screen();
+                assert!(!screen.alternate_screen());
+                assert_eq!(
+                    screen.mouse_protocol_mode(),
+                    vt_shell::MouseProtocolMode::None
+                );
+                self.test_pointer_command("up");
+                assert_eq!(
+                    self.active.session.as_ref().unwrap().screen().scrollback(),
+                    3
+                );
+                self.test_pointer_command("down");
+                assert_eq!(
+                    self.active.session.as_ref().unwrap().screen().scrollback(),
+                    0
+                );
+                eprintln!("local scroll restored");
+            }
+            "quit-less" => {
+                let screen = self.active.session.as_ref().unwrap().screen();
+                assert!(screen.alternate_screen());
+                assert_eq!(screen.contents().lines().next(), Some("LESS_001"));
+                self.send_input(b"q");
+            }
+            "vim-edit" => {
+                self.send_input(b"A");
+                self.key(key(Keysym::Left));
+                self.send_input(b"X");
+                self.key(key(Keysym::Escape));
+                self.send_input(b":wq");
+                self.key(key(Keysym::Return));
+            }
             "up" | "down" => {
                 let discrete = if command == "up" { -1 } else { 1 };
                 self.pointer_event(
@@ -488,6 +534,17 @@ impl crate::AppState {
                         source: None,
                     },
                 );
+                if self
+                    .active
+                    .session
+                    .as_ref()
+                    .unwrap()
+                    .screen()
+                    .alternate_screen()
+                {
+                    eprintln!("wheel sent {command}");
+                    return;
+                }
                 eprintln!(
                     "history offset {}",
                     self.active.session.as_ref().unwrap().screen().scrollback()
