@@ -96,10 +96,10 @@ The [Wayland app](crates/vt-app) coordinates the [Vulkan renderer](crates/vt-gpu
 
 ```sh
 nix-shell --run 'cargo test --locked --release --workspace'
-nix-shell --run 'VT_TEST_TUIS=1 VT_TEST_SHELLS=1 cargo test --locked --release -p vulkanterm --features e2e --test e2e -- --ignored --nocapture'
+nix-shell --run 'VT_TEST_TUIS=1 VT_TEST_SHELLS=1 cargo test --locked --release -p vulkanterm --features e2e --test e2e -- --ignored --nocapture --test-threads=1'
 ```
 
-The end-to-end test runs under an isolated Weston compositor with a temporary configuration. It exercises real shells, selection, clipboard, and scrollback. With `VT_TEST_TUIS=1`, it also runs less, Vim, and tmux from the Nix development shell. Screenshots and measurements are written to `target/tmp/vulkanterm-e2e/`. The [test guide](docs/e2e.md), [design notes](docs/design-ux.md), [settings comparison](docs/metalterm-config.md), and [Vulkan backend notes](docs/vulkan-backend.md) are in Portuguese.
+The end-to-end tests run under isolated Weston compositors. The desktop test maximizes and restores the window during 10,000 lines of output, then verifies the text, selection, cursor, and PTY dimensions. The kiosk test exercises real shells, selection, clipboard, and scrollback. With `VT_TEST_TUIS=1`, it also runs less, Vim, and tmux from the Nix development shell. Screenshots and measurements are written to `target/tmp/vulkanterm-e2e/`. The [test guide](docs/e2e.md), [design notes](docs/design-ux.md), [settings comparison](docs/metalterm-config.md), and [Vulkan backend notes](docs/vulkan-backend.md) are in Portuguese.
 
 ## Credits
 

@@ -4,9 +4,17 @@ O teste em `crates/vt-app/tests/e2e.rs` executa o binário real com uma saída v
 
 ## Execução
 
-Use o comando do [README](../README.md#development-and-testing). Fora do Nix, instale também Weston com suporte a headless, GL, kiosk, `--fake-seat` e `weston-screenshooter`, uma fonte monoespaçada e `getconf`. Os testes usam `/bin/sh`, `stty` e `seq`. O teste precisa de acesso a `/proc` e de drivers compatíveis. Confira o dispositivo selecionado em `app.log` antes de comparar máquinas.
+Use o comando do [README](../README.md#development-and-testing). Fora do Nix, instale também Weston com suporte a headless, GL, desktop, kiosk, `--fake-seat` e `weston-screenshooter`, uma fonte monoespaçada e `getconf`. Os testes usam `/bin/sh`, `stty` e `seq`. O teste precisa de acesso a `/proc` e de drivers compatíveis. Confira o dispositivo selecionado em `app.log` antes de comparar máquinas.
 
-A execução normal de `cargo test` dispensa o compositor. A opção `--features e2e` compila a instrumentação e `--ignored` seleciona o teste gráfico. Apenas o processo criado pelo teste recebe `VT_E2E_REDRAWS` para forçar os redesenhos.
+A execução normal de `cargo test` dispensa o compositor. A opção `--features e2e` compila a instrumentação e `--ignored` seleciona os testes gráficos. Use `--test-threads=1` para evitar que o teste de redimensionamento interfira nas medidas de desempenho. Apenas o processo criado pelo teste recebe `VT_E2E_REDRAWS` para forçar os redesenhos.
+
+## Redimensionamento durante a saída
+
+O cenário `resize_during_output` usa o Weston em modo desktop. O aplicativo começa com 464 × 326 pixels lógicos e uma grade de 48 colunas e 14 linhas. O teste seleciona a primeira linha do histórico e mantém o mesmo processo em primeiro plano enquanto o Weston alterna dez vezes entre os estados de janela normal e maximizada.
+
+A saída contém 10 mil linhas numeradas com um caractere de largura dupla, em dez lotes. A última linha de cada lote fica incompleta até o aplicativo apresentar o novo tamanho. O teste compara `stty size` com a grade após cada transição e exige o tamanho original a cada restauração. No fim, verifica todas as linhas lógicas em ordem, o texto selecionado, a posição de leitura e o cursor. Os registros ficam em `target/tmp/vulkanterm-resize/`.
+
+Para repetir só esse cenário, execute `nix-shell --run 'cargo test --release -p vulkanterm --features e2e --test e2e -- resize_during_output --ignored --nocapture'`. A suíte Rust também varia a largura da grade de 18 a 64 colunas e de volta a 18 durante a recepção de UTF-8 fragmentado. O arrasto manual das bordas no Hyprland permanece fora do teste.
 
 ## Aplicativos em tela alternativa
 

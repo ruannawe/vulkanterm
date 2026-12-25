@@ -654,13 +654,7 @@ impl AppState {
         match tabs.button(x) {
             Some(Button::Close) => self.request_exit(),
             Some(Button::Minimize) => self.window.set_minimized(),
-            Some(Button::Maximize) => {
-                if self.frame.maximized {
-                    self.window.unset_maximized()
-                } else {
-                    self.window.set_maximized()
-                }
-            }
+            Some(Button::Maximize) => self.toggle_maximized(),
             Some(Button::Settings) => {
                 self.settings = Some(Default::default());
                 self.invalidate_grid();

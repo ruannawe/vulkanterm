@@ -100,32 +100,26 @@ fn verify_image(path: &Path, selected: bool) {
     );
 }
 
-#[test]
-#[ignore = "requires Weston with GL, Vulkan and a monospace font"]
-fn wayland_vulkan() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path();
-    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("vulkanterm-e2e");
-    fs::create_dir_all(&out).unwrap();
-    println!("Artifacts: {}", out.display());
-    let command = |name: &str| {
-        let mut cmd = Command::new(name);
-        cmd.current_dir(root)
-            .env("XDG_RUNTIME_DIR", root)
-            .env("XDG_CONFIG_HOME", root)
-            .env("WAYLAND_DISPLAY", "vt-test")
-            .env_remove("WAYLAND_SOCKET")
-            .env_remove("DISPLAY");
-        cmd
-    };
+fn command_in(root: &Path, name: &str) -> Command {
+    let mut cmd = Command::new(name);
+    cmd.current_dir(root)
+        .env("XDG_RUNTIME_DIR", root)
+        .env("XDG_CONFIG_HOME", root)
+        .env("WAYLAND_DISPLAY", "vt-test")
+        .env_remove("WAYLAND_SOCKET")
+        .env_remove("DISPLAY");
+    cmd
+}
+
+fn start_weston(root: &Path, out: &Path, shell: &str) -> Process {
     let mut weston = Process(
-        command("weston")
+        command_in(root, "weston")
             .args([
                 "--no-config",
                 "--backend=headless",
                 "--fake-seat",
                 "--renderer=gl",
-                "--shell=kiosk",
+                shell,
                 "--width=800",
                 "--height=480",
                 "--refresh-rate=60000",
@@ -141,29 +135,14 @@ fn wayland_vulkan() {
         assert!(weston.0.try_wait().unwrap().is_none(), "see weston.log");
         std::os::unix::net::UnixStream::connect(root.join("vt-test")).is_ok()
     });
-    fs::create_dir(root.join("vulkanterm")).unwrap();
-    fs::write(
-        root.join("vulkanterm/config.toml"),
-        r#"
-[window]
-opacity = 1.0
-[colors]
-background = '#102030'
-foreground = '#30ef90'
-[font]
-size = 16.0
-[motion]
-cursor_motion = "off"
-[typography]
-line_height = 1.4
-"#,
-    )
-    .unwrap();
-    let hz = metrics::ticks_per_second();
+    weston
+}
+
+fn start_app(root: &Path, out: &Path, redraws: usize) -> Process {
     let log = out.join("frames.log");
-    let mut app_cmd = command(env!("CARGO_BIN_EXE_vulkanterm"));
+    let mut app_cmd = command_in(root, env!("CARGO_BIN_EXE_vulkanterm"));
     app_cmd
-        .env("VT_E2E_REDRAWS", (TOTAL - 1).to_string())
+        .env("VT_E2E_REDRAWS", redraws.to_string())
         .env("RUST_LOG", "info")
         .env("SHELL", "/bin/sh")
         .env("HOME", root)
@@ -184,8 +163,41 @@ line_height = 1.4
         .stdin(Stdio::piped())
         .stdout(File::create(out.join("app.log")).unwrap())
         .stderr(File::create(&log).unwrap());
+    Process(app_cmd.spawn().unwrap())
+}
+
+#[test]
+#[ignore = "requires Weston with GL, Vulkan and a monospace font"]
+fn wayland_vulkan() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("vulkanterm-e2e");
+    fs::create_dir_all(&out).unwrap();
+    println!("Artifacts: {}", out.display());
+    let command = |name: &str| command_in(root, name);
+    let _weston = start_weston(root, &out, "--shell=kiosk");
+    fs::create_dir(root.join("vulkanterm")).unwrap();
+    fs::write(
+        root.join("vulkanterm/config.toml"),
+        r#"
+[window]
+opacity = 1.0
+[colors]
+background = '#102030'
+foreground = '#30ef90'
+[font]
+size = 16.0
+[motion]
+cursor_motion = "off"
+[typography]
+line_height = 1.4
+"#,
+    )
+    .unwrap();
+    let hz = metrics::ticks_per_second();
+    let log = out.join("frames.log");
     let start = Instant::now();
-    let mut app = Process(app_cmd.spawn().unwrap());
+    let mut app = start_app(root, &out, TOTAL - 1);
     let pid = app.0.id();
     // Only the shell can produce the escape sequences below. The final DECCKM
     // marks a complete screen, independent of how the PTY splits its reads.
@@ -628,4 +640,88 @@ line_height = 1.4
     assert!(app.0.wait().unwrap().success());
     println!("{report:#}");
     fs::write(out.join("metrics.json"), format!("{report:#}\n")).unwrap();
+}
+
+#[test]
+#[ignore = "requires Weston desktop shell with GL and Vulkan"]
+fn resize_during_output() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("vulkanterm-resize");
+    fs::create_dir_all(&out).unwrap();
+    let _weston = start_weston(root, &out, "--shell=desktop");
+    fs::create_dir(root.join("vulkanterm")).unwrap();
+    fs::write(
+        root.join("vulkanterm/config.toml"),
+        "[window]\nwidth=464\nheight=326\n[shell]\nscrollback=50000\n",
+    )
+    .unwrap();
+    // A single foreground job stays alive across all compositor transitions.
+    // Each read waits for the test without changing the prompt or selection.
+    fs::write(
+        root.join("stream.sh"),
+        r#"set -e
+stty -echo
+printf '\033[2J\033[HANCHOR\n'
+seq 100
+printf '\033[?1h\033]2;resize-0\007'
+for batch in $(seq 1 10); do
+    read -r step
+    seq -f '%05g-0123456789012345678901234567890123456789界abcdefghijklmnopqrstuvwxyz' $((batch*1000-999)) $((batch*1000-1))
+    printf '%05d-0123456789012345678901234567890123456789界' $((batch*1000))
+    printf '\033]2;resize-%s\007' "$batch"
+    read -r step
+    stty size > "size-$batch"
+    printf 'abcdefghijklmnopqrstuvwxyz\n'
+done
+printf 'TAIL\033]2;resize-done\007'
+read -r step
+stty echo
+"#,
+    ).unwrap();
+    let log = out.join("frames.log");
+    let mut app = start_app(root, &out, 0);
+    let mut input = app.0.stdin.take().unwrap();
+    writeln!(input, "sh stream.sh").unwrap();
+    let mut wait = |label: &str| {
+        let mut result = String::new();
+        wait_for(label, || {
+            assert!(app.0.try_wait().unwrap().is_none(), "see {out:?}");
+            let frames = fs::read_to_string(&log).unwrap();
+            if let Some(value) = frames.lines().find_map(|l| l.strip_prefix(label)) {
+                result = value.to_owned();
+                return true;
+            }
+            false
+        });
+        result
+    };
+    let normal = wait("resize-0 normal ");
+    assert_eq!(normal, "14 48");
+    writeln!(input, "@probe:resize-anchor").unwrap();
+    wait("anchor selected");
+    for i in 1..=10 {
+        let state = if i % 2 == 1 { "max" } else { "normal" };
+        writeln!(input, "@probe:resize-next").unwrap();
+        writeln!(input, "@probe:resize-toggle").unwrap();
+        let size = wait(&format!("resize-{i} {state} "));
+        if state == "normal" {
+            assert_eq!(size, normal);
+        } else {
+            assert_ne!(size, normal);
+        }
+        writeln!(input, "@probe:resize-next").unwrap();
+        let path = root.join(format!("size-{i}"));
+        wait_for("PTY dimensions", || {
+            fs::read_to_string(&path).is_ok_and(|s| s.ends_with('\n'))
+        });
+        assert_eq!(fs::read_to_string(path).unwrap().trim(), size);
+    }
+    wait("resize-done normal ");
+    writeln!(input, "@probe:resize-check").unwrap();
+    wait("resize verified");
+    writeln!(input, "@probe:resize-next").unwrap();
+    writeln!(input, "exit").unwrap();
+    wait_for("resize shell exit", || app.0.try_wait().unwrap().is_some());
+    assert!(app.0.wait().unwrap().success());
 }

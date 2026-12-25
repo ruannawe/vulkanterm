@@ -28,7 +28,14 @@ impl Probe {
         })
     }
 
-    pub fn submitted(&mut self, screen: &vt_shell::Screen) {
+    pub fn submitted(&mut self, session: &vt_shell::Session, maximized: bool) {
+        let screen = session.screen();
+        let title = &session.status().title;
+        if title.starts_with("resize-") {
+            let (rows, cols) = screen.size();
+            let state = if maximized { "max" } else { "normal" };
+            eprintln!("{title} {state} {rows} {cols}");
+        }
         self.shown = self.pending.take();
         eprintln!("submitted");
         if self.remaining == 0 {
@@ -486,6 +493,59 @@ impl crate::AppState {
                 self.probe_context();
                 assert!(self.menu_enabled(crate::context::Action::Paste));
                 self.probe_click((500., 182.));
+            }
+            "resize-anchor" => {
+                self.scroll_history(isize::MAX);
+                self.pointer_event(
+                    (17., 50.),
+                    &Event::Press {
+                        time: 50,
+                        button: BTN_LEFT,
+                        serial: 0,
+                    },
+                );
+                self.pointer_event(
+                    (64., 50.),
+                    &Event::Release {
+                        time: 51,
+                        button: BTN_LEFT,
+                        serial: 0,
+                    },
+                );
+                let screen = self.active.session.as_ref().unwrap().screen();
+                assert_eq!(
+                    self.active.selection.text(screen).as_deref(),
+                    Some("ANCHOR")
+                );
+                eprintln!("anchor selected");
+            }
+            "resize-next" => self.active.session.as_mut().unwrap().send(b"\r").unwrap(),
+            "resize-toggle" => self.toggle_maximized(),
+            "resize-check" => {
+                let screen = self.active.session.as_ref().unwrap().screen();
+                assert!(screen.contents().starts_with("ANCHOR\n"));
+                assert_eq!(
+                    self.active.selection.text(screen).as_deref(),
+                    Some("ANCHOR")
+                );
+                let (rows, cols) = screen.size();
+                assert_eq!(screen.cursor_position(), (rows - 1, 4));
+                let range = screen.retained_rows();
+                let text = screen
+                    .selection_text((*range.start(), 0), (*range.end(), cols - 1))
+                    .unwrap();
+                let mut lines = text.lines();
+                assert_eq!(lines.next(), Some("ANCHOR"));
+                for i in 1..=100 {
+                    assert_eq!(lines.next().unwrap(), i.to_string());
+                }
+                for i in 1..=10000 {
+                    let expected = format!("{i:05}-0123456789012345678901234567890123456789界abcdefghijklmnopqrstuvwxyz");
+                    assert_eq!(lines.next().unwrap(), expected);
+                }
+                assert_eq!(lines.next(), Some("TAIL"));
+                assert_eq!(lines.next(), None);
+                eprintln!("resize verified");
             }
             "after-tui" => {
                 let screen = self.active.session.as_ref().unwrap().screen();

@@ -201,6 +201,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         mods: Modifiers::default(),
 
         batch: None,
+        restore_size: None,
         logical_width: config.window.width.max(1),
         logical_height: config.window.height.max(1),
         scale_120: FRACTIONAL_SCALE_DENOM,
@@ -292,6 +293,7 @@ struct AppState {
     mods: Modifiers,
 
     batch: Option<(grid::Grid, TextBatch)>,
+    restore_size: Option<(u32, u32)>,
     logical_width: u32,
     logical_height: u32,
     scale_120: u32,
@@ -322,6 +324,20 @@ impl AppState {
                 self.logical_width.saturating_mul(factor).max(1),
                 self.logical_height.saturating_mul(factor).max(1),
             )
+        }
+    }
+
+    fn toggle_maximized(&mut self) {
+        if !self.configured {
+            return;
+        }
+        // Keep draining the PTY, but don't present an old-sized buffer between
+        // the xdg_toplevel request and the compositor's configure response.
+        self.configured = false;
+        if self.frame.maximized {
+            self.window.unset_maximized();
+        } else {
+            self.window.set_maximized();
         }
     }
 
@@ -446,7 +462,7 @@ impl AppState {
                 eprintln!("effects active");
             }
             probe.ready = true;
-            probe.submitted(self.active.session.as_ref().unwrap().screen());
+            probe.submitted(self.active.session.as_ref().unwrap(), self.frame.maximized);
         }
         let _ = self.conn.flush();
     }
@@ -573,18 +589,17 @@ impl WindowHandler for AppState {
             self.header_hover = None;
             self.invalidate_grid();
         }
-        let new_width = configure
-            .new_size
-            .0
-            .map(|w| w.get())
-            .unwrap_or(self.logical_width)
-            .max(1);
-        let new_height = configure
-            .new_size
-            .1
-            .map(|h| h.get())
-            .unwrap_or(self.logical_height)
-            .max(1);
+        // A zero xdg_toplevel dimension lets the client choose. Keep the
+        // last windowed size across fullscreen/maximized transitions.
+        let current = (self.logical_width, self.logical_height);
+        let fallback = if configure.is_maximized() || configure.is_fullscreen() {
+            self.restore_size.get_or_insert(current);
+            current
+        } else {
+            self.restore_size.take().unwrap_or(current)
+        };
+        let new_width = configure.new_size.0.map_or(fallback.0, |v| v.get());
+        let new_height = configure.new_size.1.map_or(fallback.1, |v| v.get());
 
         let size_changed = new_width != self.logical_width || new_height != self.logical_height;
         self.logical_width = new_width;

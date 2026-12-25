@@ -6,14 +6,14 @@ O escopo é reproduzir o [Metalterm 0.2.1 na revisão 6a4306a](https://github.co
 
 | Área | Próximo resultado verificável |
 |---|---|
-| Terminal | Validar redimensionamento contínuo durante saída, composição por IME e compatibilidade com SSH e terminfo. |
+| Terminal | Validar composição por IME e compatibilidade com SSH e terminfo. |
 | Sessão | Editar comandos multilinha na entrada fixa, recuperar o histórico do zsh e comparar cursor, exclusão e rodapé com os [três vídeos](referencia-visual.md). |
 | Abas e painéis | Completar menus e lista de abas, mover uma aba entre janelas mantendo a sessão e restaurar layouts com shells novos. |
 | Preferências | Abrir uma janela própria, restaurar padrões e importar temas. Conferir os [40 campos](metalterm-config.md) e registrar diferenças de plataforma. |
 
 **T02 e T04** — O [E2E com aplicativos reais](e2e.md#aplicativos-em-tela-alternativa) cobre rolagem no less, edição e gravação no Vim, entrada pelo tmux e retorno à tela principal. A roda segue o [modo 1007 do Metalterm](https://github.com/pioner92/metalterm/blob/6a4306a33ab287d359da516ded21c34d30b21791/crates/mt-core/src/term/tests/modes.rs#L366-L487), com prioridade para aplicativos que capturam o mouse.
 
-**T05 e T01** — A [seleção](../crates/vt-app/src/pointer.rs) acompanha o histórico da grade principal. O [E2E](e2e.md) cobre o arrasto por 46 linhas. Os testes Rust conferem recomposição com caracteres de largura dupla e descarte de linhas antigas. Ctrl+Shift+A seleciona o conteúdo retido e Ctrl+Shift+J revela a seleção. O [menu contextual](../crates/vt-app/src/context.rs) inclui cópia, colagem, divisões e limpeza. Ainda falta testar seleção durante saída contínua com redimensionamento pelo compositor.
+**T05 e T01** — A [seleção](../crates/vt-app/src/pointer.rs) acompanha o histórico da grade principal. O [E2E](e2e.md) cobre o arrasto por 46 linhas. Os testes Rust conferem recomposição com caracteres de largura dupla e descarte de linhas antigas. Ctrl+Shift+A seleciona o conteúdo retido e Ctrl+Shift+J revela a seleção. O [menu contextual](../crates/vt-app/src/context.rs) inclui cópia, colagem, divisões e limpeza. O [teste de redimensionamento](e2e.md#redimensionamento-durante-a-saída) preserva a seleção durante cinco ciclos de maximização e restauração com 10 mil linhas de saída.
 
 Seguimos o [modelo de configurações do Metalterm](https://github.com/pioner92/metalterm/blob/6a4306a33ab287d359da516ded21c34d30b21791/README.md#settings). A interface e o editor compartilham um TOML com recarga ao salvar. Mantemos o caminho local `~/.config/vulkanterm/config.toml` e a decoração negociada com o compositor. A [faixa de abas](design-ux.md) aparece por padrão a partir da segunda aba, independentemente da quantidade de painéis.
 
@@ -22,7 +22,7 @@ Seguimos o [modelo de configurações do Metalterm](https://github.com/pioner92/
 
 | Etapa | Evidência | Limites |
 |---|---|---|
-| P0 · C01/T01 | [Configuração](../crates/vt-app/src/config.rs), [recomposição](../vendor/vt100/src/grid/reflow.rs), [testes](../crates/vt-shell/src/lib.rs). Recarga atômica, rejeição de campos inválidos e histórico ao vivo. CJK e leitura durante recomposição em testes Rust. | A tela alternativa e regiões de rolagem conservam o redimensionamento original. Falta validar redimensionamento contínuo pelo compositor. |
+| P0 · C01/T01 | [Configuração](../crates/vt-app/src/config.rs), [recomposição](../vendor/vt100/src/grid/reflow.rs), [testes](../crates/vt-shell/src/lib.rs). Recarga atômica, rejeição de campos inválidos e histórico ao vivo. CJK e leitura durante recomposição em testes Rust. | A tela alternativa e regiões de rolagem conservam o redimensionamento original. Falta validar o arrasto contínuo das bordas em escala fracionária no Hyprland. |
 | P0 · T02–T06/R01 | [PTY](../crates/vt-shell/src/lib.rs), [mouse](../crates/vt-app/src/pointer.rs), [GPU](../crates/vt-gpu/src/text.rs). DSR 5/6, títulos, mouse SGR e pixels, seleção por clique, colagem filtrada e cópia de blocos alterados de 256 bytes por buffer. | A grade e o atlas ainda são recompostos na CPU. Faltam IME, Kitty, OSC de cores, arquivos e imagens, OSC 52 e testes com vttest e SSH. |
 | P1 · D01/S01/S02/S04/N01 | [Integrações](../crates/vt-shell/src/integration.rs), [grade](../crates/vt-app/src/grid.rs). [Cabeçalho e rodapé](../crates/vt-app/src/chrome.rs), [capturas a 100%](design-ux.md), OSC 7/133, salto entre prompts, tempo e saída, BEL, progresso e avisos no rodapé. [Git local opcional](../crates/vt-app/src/status.rs) em segundo plano. | Sem notificações de desktop, captura completa de comandos, edição fixa multilinha ou ambiente Python. O indicador de rolagem é estático. |
 | P1 · S05 | [Links](../crates/vt-app/src/links.rs) HTTP(S) explícitos por OSC 8 e detectados por linha. Ctrl exibe o destino ao mover o mouse. | Sem abertura de caminhos. O E2E cobre o destaque lógico sem lançar o navegador. |
