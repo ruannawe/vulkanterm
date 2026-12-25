@@ -642,6 +642,21 @@ line_height = 1.4
     fs::write(out.join("metrics.json"), format!("{report:#}\n")).unwrap();
 }
 
+fn wait_frame(app: &mut Process, out: &Path, label: &str) -> String {
+    let log = out.join("frames.log");
+    let mut result = String::new();
+    wait_for(label, || {
+        assert!(app.0.try_wait().unwrap().is_none(), "see {out:?}");
+        let frames = fs::read_to_string(&log).unwrap();
+        if let Some(value) = frames.lines().find_map(|l| l.strip_prefix(label)) {
+            result = value.to_owned();
+            return true;
+        }
+        false
+    });
+    result
+}
+
 #[test]
 #[ignore = "requires Weston desktop shell with GL and Vulkan"]
 fn resize_during_output() {
@@ -679,23 +694,10 @@ read -r step
 stty echo
 "#,
     ).unwrap();
-    let log = out.join("frames.log");
     let mut app = start_app(root, &out, 0);
     let mut input = app.0.stdin.take().unwrap();
     writeln!(input, "sh stream.sh").unwrap();
-    let mut wait = |label: &str| {
-        let mut result = String::new();
-        wait_for(label, || {
-            assert!(app.0.try_wait().unwrap().is_none(), "see {out:?}");
-            let frames = fs::read_to_string(&log).unwrap();
-            if let Some(value) = frames.lines().find_map(|l| l.strip_prefix(label)) {
-                result = value.to_owned();
-                return true;
-            }
-            false
-        });
-        result
-    };
+    let mut wait = |label: &str| wait_frame(&mut app, &out, label);
     let normal = wait("resize-0 normal ");
     assert_eq!(normal, "14 48");
     writeln!(input, "@probe:resize-anchor").unwrap();
@@ -723,5 +725,59 @@ stty echo
     writeln!(input, "@probe:resize-next").unwrap();
     writeln!(input, "exit").unwrap();
     wait_for("resize shell exit", || app.0.try_wait().unwrap().is_some());
+    assert!(app.0.wait().unwrap().success());
+}
+
+#[test]
+#[ignore = "requires unprivileged OpenSSH, ncurses, bubblewrap and Weston"]
+fn ssh_terminfo() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir_in("/tmp").unwrap();
+    let root = dir.path();
+    fs::set_permissions(root, fs::Permissions::from_mode(0o700)).unwrap();
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("vulkanterm-ssh");
+    fs::create_dir_all(&out).unwrap();
+    assert!(Command::new("/bin/sh")
+        .current_dir(root)
+        .args(["-c", include_str!("e2e/ssh.sh")])
+        .status()
+        .unwrap()
+        .success());
+    let _weston = start_weston(root, &out, "--shell=desktop");
+    fs::create_dir(root.join("vulkanterm")).unwrap();
+    fs::write(
+        root.join("vulkanterm/config.toml"),
+        "[window]\nwidth=464\nheight=326\n",
+    )
+    .unwrap();
+    let mut app = start_app(root, &out, 0);
+    let mut input = app.0.stdin.take().unwrap();
+    let mut wait = |label: &str| wait_frame(&mut app, &out, label);
+    writeln!(
+        input,
+        "echo SSH_PRIMARY && ssh -F ./connect -tt vt-test true && TERM=xterm ssh -F ./connect -tt vt-test true && echo SSH_DONE"
+    )
+    .unwrap();
+    let initial = wait("ssh-ready normal ");
+    assert_eq!(
+        fs::read_to_string(root.join("initial")).unwrap().trim(),
+        initial
+    );
+    writeln!(input, "@probe:resize-toggle").unwrap();
+    let resized = wait("ssh-ready max ");
+    assert_ne!(initial, resized);
+    writeln!(input, "@probe:ssh-up").unwrap();
+    for marker in ["pty SSH_MISSING", "pty SSH_FALLBACK", "pty SSH_DONE"] {
+        wait(marker);
+    }
+    assert_eq!(
+        fs::read_to_string(root.join("resized")).unwrap().trim(),
+        resized
+    );
+    writeln!(input, "@probe:ssh-restored").unwrap();
+    wait("ssh restored");
+    fs::copy(root.join("remote.log"), out.join("remote.log")).unwrap();
+    writeln!(input, "exit").unwrap();
+    wait_for("ssh shell exit", || app.0.try_wait().unwrap().is_some());
     assert!(app.0.wait().unwrap().success());
 }

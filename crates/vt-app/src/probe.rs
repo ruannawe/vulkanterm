@@ -31,7 +31,7 @@ impl Probe {
     pub fn submitted(&mut self, session: &vt_shell::Session, maximized: bool) {
         let screen = session.screen();
         let title = &session.status().title;
-        if title.starts_with("resize-") {
+        if title.starts_with("resize-") || title == "ssh-ready" {
             let (rows, cols) = screen.size();
             let state = if maximized { "max" } else { "normal" };
             eprintln!("{title} {state} {rows} {cols}");
@@ -67,6 +67,9 @@ impl Probe {
                         | "END_ZERO"
                         | "END_FULL"
                         | "END_MOTION"
+                        | "SSH_MISSING"
+                        | "SSH_FALLBACK"
+                        | "SSH_DONE"
                 ) {
                     eprintln!("pty {line}");
                 }
@@ -493,6 +496,21 @@ impl crate::AppState {
                 self.probe_context();
                 assert!(self.menu_enabled(crate::context::Action::Paste));
                 self.probe_click((500., 182.));
+            }
+            "ssh-up" => {
+                let screen = self.active.session.as_ref().unwrap().screen();
+                assert!(screen.alternate_screen() && screen.application_cursor());
+                assert_eq!(
+                    screen.cell(0, 0).unwrap().fgcolor(),
+                    vt_shell::Color::Idx(196)
+                );
+                self.key(key(Keysym::Up));
+            }
+            "ssh-restored" => {
+                let screen = self.active.session.as_ref().unwrap().screen();
+                assert!(!screen.alternate_screen() && !screen.application_cursor());
+                assert!(screen.contents().lines().any(|line| line == "SSH_PRIMARY"));
+                eprintln!("ssh restored");
             }
             "resize-anchor" => {
                 self.scroll_history(isize::MAX);

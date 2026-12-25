@@ -21,6 +21,9 @@ pkgs.mkShell {
     vim
     less
     tmux
+    openssh
+    ncurses
+    bubblewrap
     ffmpeg
     bashInteractive
     zsh

@@ -34,6 +34,10 @@ nix-shell --run 'cargo run --locked --release -p vulkanterm'
 
 The terminal starts `shell.command` if configured, otherwise `$SHELL` or `/bin/sh`. Use `--working-directory DIR` to choose a starting directory. Run `vulkanterm --help` for the other options.
 
+### Using SSH
+
+VulkanTerm sets `TERM=xterm-256color`. OpenSSH sends this value when it requests a remote PTY. Run `tput colors` on the remote host to check its terminfo entry. If the host reports an unknown terminal and has the basic `xterm` entry, reconnect with `TERM=xterm ssh user@host`. This limits colors for that connection and leaves your local settings intact.
+
 ## A quick tour
 
 [Split panes](docs/visual/panes.png) let you keep a build running next to your editor. Each pane has its own shell, scrollback, and status bar. The [tab bar](docs/visual/tabs.png) appears when you open a second tab. Window controls follow the decoration mode negotiated with the Wayland compositor.
@@ -102,7 +106,7 @@ nix-shell --run 'cargo test --locked --release -p vulkanterm --test ime -- --ign
 nix-shell --run 'VT_TEST_TUIS=1 VT_TEST_SHELLS=1 cargo test --locked --release -p vulkanterm --features e2e --test e2e -- --ignored --nocapture --test-threads=1'
 ```
 
-The input test uses a private headless Sway session, a test input method, and wtype for dead keys. The other graphical tests use isolated Weston compositors. The desktop test maximizes and restores the window during 10,000 lines of output, then verifies the text, selection, cursor, and PTY dimensions. The kiosk test exercises real shells, selection, clipboard, and scrollback. With `VT_TEST_TUIS=1`, it also runs less, Vim, and tmux from the Nix development shell. Screenshots and measurements are written to `target/tmp/vulkanterm-e2e/`. The [test guide](docs/e2e.md), [design notes](docs/design-ux.md), [settings comparison](docs/metalterm-config.md), and [Vulkan backend notes](docs/vulkan-backend.md) are in Portuguese.
+The input test uses a private headless Sway session, a test input method, and wtype for dead keys. The other graphical tests use isolated Weston compositors. The SSH test runs as a regular user with OpenSSH, ncurses and Bubblewrap. It opens no listening port and requires unprivileged user namespaces. The desktop test maximizes and restores the window during 10,000 lines of output, then verifies the text, selection, cursor, and PTY dimensions. The kiosk test exercises real shells, selection, clipboard, and scrollback. With `VT_TEST_TUIS=1`, it also runs less, Vim, and tmux from the Nix development shell. Screenshots and measurements are written to `target/tmp/vulkanterm-e2e/`. The [test guide](docs/e2e.md), [design notes](docs/design-ux.md), [settings comparison](docs/metalterm-config.md), and [Vulkan backend notes](docs/vulkan-backend.md) are in Portuguese.
 
 ## Credits
 

@@ -24,6 +24,17 @@ A saída contém 10 mil linhas numeradas com um caractere de largura dupla, em d
 
 Para repetir só esse cenário, execute `nix-shell --run 'cargo test --release -p vulkanterm --features e2e --test e2e -- resize_during_output --ignored --nocapture'`. A suíte Rust também varia a largura da grade de 18 a 64 colunas e de volta a 18 durante a recepção de UTF-8 fragmentado. O arrasto manual das bordas no Hyprland permanece fora do teste.
 
+## SSH e terminfo
+
+Execute `nix-shell --run 'cargo test --locked --release -p vulkanterm --features e2e --test e2e -- ssh_terminfo --ignored --nocapture'` como usuário comum. O teste requer OpenSSH, ncurses, Bubblewrap e suporte a namespaces de usuário sem privilégios.
+
+O [cenário](../crates/vt-app/tests/e2e.rs) inicia o VulkanTerm no Weston. O [script](../crates/vt-app/tests/e2e/ssh.sh) gera chaves temporárias de cliente e servidor, fixa a chave do servidor em um arquivo próprio e liga o cliente ao `sshd -i` por um canal local, sem porta de escuta. A sessão usa a conta local e um comando fixo de teste. O cliente dispensa o agente e a configuração SSH pessoal.
+
+1. A primeira conexão recebe `TERM=xterm-256color` e verifica `tput colors` igual a 256. Na tela alternativa, o teste confere a cor de índice 196 e compara os bytes da seta para cima com `tput kcuu1`.
+2. Antes e depois de maximizar a janela, o tamanho informado por `stty size` na PTY remota deve coincidir com a grade do VulkanTerm.
+3. O Bubblewrap oculta as bases de terminfo do sistema apenas para o processo `tput`. Com uma base que contém somente `xterm`, o teste exige o código 3 para o terminal desconhecido. Uma segunda conexão com `TERM=xterm` deve reconhecer oito cores.
+4. Ao sair, o teste verifica o conteúdo da tela principal e a desativação do modo de cursor de aplicação. Os registros ficam em `target/tmp/vulkanterm-ssh/`. A mensagem de terminal desconhecido em `remote.log` é esperada.
+
 ## Aplicativos em tela alternativa
 
 Com `VT_TEST_TUIS=1`, a suíte também exige `less`, `vim`, `tmux` e terminfo para `xterm-256color`. O ambiente Nix inclui os três programas. O teste usa arquivos temporários e um socket exclusivo para o tmux.
