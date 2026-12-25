@@ -297,6 +297,9 @@ impl Session {
     pub fn resize(&mut self, rows: u16, cols: u16) -> io::Result<()> {
         self.resize_marked(rows, cols, &mut [])
     }
+    pub fn clear_buffer(&mut self) {
+        self.parser.screen_mut().clear_buffer();
+    }
     pub fn limit_history(&mut self, limit: usize) {
         self.parser.screen_mut().limit_history(limit.min(50000));
     }
@@ -433,6 +436,21 @@ mod tests {
         assert_eq!(p.screen().scrollback(), 0);
         assert!(p.screen().contents().contains("9999"));
     }
+    #[test]
+    fn clear_keeps_prompt_and_leaves_alternate_screen_alone() {
+        let mut p = vt100::Parser::new(3, 20, 10);
+        p.process(b"old\r\n1\r\n$ echo x\r\noutput\x1b[2;5H");
+        p.screen_mut().set_scrollback(1);
+        p.screen_mut().clear_buffer();
+        assert_eq!(p.screen().contents(), "$ echo x");
+        assert_eq!(p.screen().cursor_position(), (0, 4));
+        p.screen_mut().set_scrollback(10);
+        assert_eq!(p.screen().scrollback(), 0);
+        p.process(b"\x1b[?1049h\x1b[Heditor\r\nsecond");
+        p.screen_mut().clear_buffer();
+        assert_eq!(p.screen().contents(), "editor\nsecond");
+    }
+
     #[test]
     fn reflow_tracks_both_ends_outside_viewport() {
         let mut p = vt100::Parser::new(2, 10, 30);

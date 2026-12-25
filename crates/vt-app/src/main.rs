@@ -1,6 +1,7 @@
 mod chrome;
 mod clipboard;
 mod config;
+mod context;
 mod grid;
 mod keyboard;
 mod links;
@@ -205,6 +206,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         scale_120: FRACTIONAL_SCALE_DENOM,
         integer_scale: 1,
         frame: Default::default(),
+        context: None,
         header_hover: None,
         pointer_icon: None,
         configured: false,
@@ -296,6 +298,7 @@ struct AppState {
     integer_scale: i32,
 
     frame: chrome::Frame,
+    context: Option<context::Menu>,
     header_hover: Option<chrome::Button>,
     pointer_icon: Option<smithay_client_toolkit::seat::pointer::CursorIcon>,
     configured: bool,
@@ -588,6 +591,7 @@ impl WindowHandler for AppState {
         self.logical_height = new_height;
 
         if !self.configured || size_changed {
+            self.context = None;
             debug!(
                 logical_width = self.logical_width,
                 logical_height = self.logical_height,

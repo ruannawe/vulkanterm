@@ -211,6 +211,13 @@ impl Screen {
         self.alternate_grid.set_size(size);
     }
 
+    /// Clear history and move the cursor row to the top of the primary screen.
+    pub fn clear_buffer(&mut self) {
+        if !self.alternate_screen() {
+            self.grid.clear_except_cursor();
+        }
+    }
+
     /// Change retained history without resetting terminal modes.
     pub fn limit_history(&mut self, limit: usize) {
         self.grid.limit_history(limit);

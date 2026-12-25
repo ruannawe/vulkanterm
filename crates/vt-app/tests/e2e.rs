@@ -253,6 +253,7 @@ line_height = 1.4
                 | "scrolled.png"
                 | "split.png"
                 | "theme.png"
+                | "context.png"
                 | "client.png"
                 | "server.png"
                 | "default.png"
@@ -308,6 +309,10 @@ line_height = 1.4
                 "split.png" => {
                     assert_ne!(pixel(399, 200), pixel(398, 200));
                     assert_ne!(pixel(510, 251), pixel(510, 252));
+                }
+                "context.png" => {
+                    assert_ne!(pixel(480, 220), pixel(480, 250), "missing hover");
+                    assert_ne!(pixel(480, 250), pixel(460, 250), "missing menu");
                 }
                 "client.png" => {
                     assert!((7..27).all(|y| (655..675).any(|x| pixel(x, y)[0] > 135)));
@@ -417,6 +422,7 @@ line_height = 1.4
             r"printf '\033[2J\033[H\033]7;file:///home/dev/vulkanterm\007\033[33m❯\033[0m cargo build --release\n   \033[32mCompiling\033[0m vt-gpu v0.1.0\n   \033[32mCompiling\033[0m vt-shell v0.1.0\n   \033[32mCompiling\033[0m vulkanterm v0.1.0\n    \033[32mFinished\033[0m release profile [optimized]\n\n\033[33m❯\033[0m ls\n\033[34mcrates   docs   target   vendor\033[0m   Cargo.toml   README.md   shell.nix\n\nReady.\n\n\033[33m❯\033[0m '",
             "pty Ready.",
         ),
+        ("@probe:context", "context open"),
         ("@probe:server-frame", "server layout"),
         ("@probe:client-frame", "client layout"),
         ("@probe:actions", "actions open"),
@@ -431,6 +437,7 @@ line_height = 1.4
                 snapshot(&mut app, "tabs")
             }
             "@probe:split" => snapshot(&mut app, "split"),
+            "@probe:context" => snapshot(&mut app, "context"),
             "@probe:server-frame" => snapshot(&mut app, "server"),
             "@probe:client-frame" => snapshot(&mut app, "client"),
             "@probe:actions" => snapshot(&mut app, "palette"),
@@ -566,6 +573,8 @@ line_height = 1.4
     let settled = callbacks(&log).len();
     sleep(Duration::from_millis(300));
     assert_eq!(callbacks(&log).len(), settled);
+    send("@probe:clear-buffer");
+    marker("buffer cleared");
     send("exit");
     marker("held 0");
     assert!(app.0.try_wait().unwrap().is_none());

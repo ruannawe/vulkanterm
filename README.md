@@ -47,6 +47,7 @@ Bash, Zsh, and Fish have built-in session integrations. Nushell uses its native 
 | Ctrl+Shift+F | [Find](docs/visual/search.png) selected text or enter a query. Enter and Shift+Enter move between matches |
 | Alt+C / R / W in Find | Toggle case sensitivity, regular expressions, or whole words |
 | Ctrl+Shift+A / J | Select all retained text in the focused pane or scroll to the nearest edge of the selection |
+| Ctrl+Shift+K | Clear the primary screen and scrollback, keeping the cursor line |
 | Ctrl+Shift+C / V | Copy or paste |
 | Shift+Page Up / Page Down | Scroll through history. Shift+Home / End jumps to the top or bottom |
 | Ctrl+Shift+↑ / ↓ | Jump between prompts with OSC 133 integration |
@@ -58,6 +59,8 @@ Bash, Zsh, and Fish have built-in session integrations. Nushell uses its native 
 | Ctrl+Alt+Arrow keys | Focus a neighboring pane |
 | Ctrl+Shift+= | Equalize splits. Drag a divider to resize and press Esc to cancel |
 | Ctrl+Shift+W | Close the focused pane. If prompted, press Enter to confirm or Esc to cancel |
+
+Right-click a pane to open its [context menu](docs/visual/context.png). Copy, paste, split in any direction, or clear the buffer. Use ↑ and ↓ to navigate, Enter to choose, and Esc to dismiss. When an application captures the mouse, use Shift+right-click for the terminal menu.
 
 Drag to select, double-click a word, or triple-click a line. Scroll while dragging to select across multiple screens. On the main grid, selections follow text as it wraps on resize. If either endpoint falls out of retained history, the selection clears. Shift+click and Shift+Arrow extend a selection. Hold Shift to select when a terminal application captures the mouse. Ctrl+click opens HTTP(S) links with `xdg-open`.
 

@@ -89,6 +89,9 @@ impl AppState {
     }
 
     pub fn key(&mut self, event: KeyEvent) {
+        if self.context.is_some() {
+            return self.menu_key(event.keysym);
+        }
         if self.settings_key(event.keysym)
             || self.theme_key(event.keysym)
             || self.workspace_key(event.keysym, event.utf8.as_deref())
@@ -100,6 +103,7 @@ impl AppState {
             match event.keysym {
                 Keysym::A | Keysym::a => return self.select_all(),
                 Keysym::J | Keysym::j => return self.scroll_to_selection(),
+                Keysym::K | Keysym::k => return self.clear_buffer(),
                 _ => {}
             }
         }
@@ -258,6 +262,9 @@ impl KeyboardHandler for AppState {
         _: &WlSurface,
         _: u32,
     ) {
+        if self.context.take().is_some() {
+            self.invalidate_grid();
+        }
         self.cursor.focused = false;
         if self.cursor.running() {
             self.invalidate_grid();
@@ -275,6 +282,7 @@ impl KeyboardHandler for AppState {
     ) {
         if self.mods.ctrl
             && self.mods.shift
+            && self.context.is_none()
             && self.picker.is_none()
             && !self.ws.confirm
             && self.ws.rename.is_none()

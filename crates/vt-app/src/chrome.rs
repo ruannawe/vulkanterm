@@ -196,6 +196,43 @@ impl Ui<'_> {
         );
     }
     fn overlay(&mut self, app: &AppState, w: i32, h: i32) {
+        if let Some(menu) = &app.context {
+            use crate::context::{Menu, ITEMS};
+            let (x, w) = (menu.x, Menu::WIDTH);
+            self.card([x, menu.y, w, menu.height()]);
+            for (i, (action, name, shortcut)) in ITEMS.into_iter().enumerate() {
+                let top = menu.row(i);
+                let y = top + menu.pitch / 2;
+                if i == 2 || i == 6 {
+                    self.rect([x + 10, top - 4, w - 20, 1], 0, self.line, 255);
+                }
+                let enabled = app.menu_enabled(action);
+                if enabled && menu.hover == Some(action) {
+                    self.rect(
+                        [x + 5, top, w - 10, menu.pitch],
+                        6,
+                        mix(self.panel, self.accent, 0.18),
+                        255,
+                    );
+                }
+                let disabled = mix(self.panel, self.fg, 0.35);
+                self.text(
+                    x + 14,
+                    y,
+                    w - 132,
+                    name,
+                    if enabled { self.fg } else { disabled },
+                );
+                self.text(
+                    x + w - 111,
+                    y,
+                    106,
+                    shortcut,
+                    if enabled { self.dim } else { disabled },
+                );
+            }
+            return;
+        }
         if let Some(s) = &app.settings {
             self.preferences(app, s);
             return;

@@ -20,6 +20,9 @@ pub struct Selection {
 }
 
 impl Selection {
+    pub fn present(&self) -> bool {
+        self.range.is_some()
+    }
     fn all(screen: &vt_shell::Screen) -> Self {
         let start = (*screen.retained_rows().start(), 0);
         let end = (screen.content_end_row(), screen.size().1 - 1);
@@ -196,6 +199,9 @@ impl AppState {
             self.invalidate_grid();
         }
         let (x, y) = (position.0 as i32, position.1 as i32);
+        if self.context.is_some() {
+            return self.menu_pointer(x, y, kind);
+        }
         if self.settings.is_some() {
             if matches!(
                 kind,
@@ -422,6 +428,23 @@ impl AppState {
             let _ = self.active.session.as_mut().unwrap().send(&bytes);
             return;
         }
+        if let Press {
+            button: 0x111,
+            serial,
+            ..
+        } = kind
+        {
+            self.active.selection.anchor = None;
+            self.context = Some(crate::context::Menu::new(
+                x,
+                y,
+                self.logical_width as i32,
+                self.logical_height as i32,
+                *serial,
+            ));
+            self.invalidate_grid();
+            return;
+        }
         let mark = (screen.viewport_index() + usize::from(pos.0), pos.1);
         match kind {
             Press {
@@ -533,7 +556,7 @@ impl PointerHandler for AppState {
                 }
                 let header = event.position.1 < self.header_height() as f64
                     && !matches!(event.kind, PointerEventKind::Leave { .. });
-                let hover = if header {
+                let hover = if header && self.context.is_none() {
                     self.header_button(event.position.0 as i32)
                 } else {
                     None
@@ -545,7 +568,7 @@ impl PointerHandler for AppState {
                 }
                 let icon = if hover.is_some() {
                     CursorIcon::Pointer
-                } else if header {
+                } else if header || self.context.is_some() {
                     CursorIcon::Default
                 } else {
                     CursorIcon::Text

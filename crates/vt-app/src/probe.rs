@@ -76,6 +76,27 @@ impl Probe {
 }
 
 impl crate::AppState {
+    fn probe_context(&mut self) {
+        use smithay_client_toolkit::seat::pointer::PointerEventKind as Event;
+        let serial = self.probe.as_ref().unwrap().enter_serial.unwrap();
+        self.pointer_event(
+            (470., 132.),
+            &Event::Press {
+                button: 0x111,
+                time: 1200,
+                serial,
+            },
+        );
+        self.pointer_event(
+            (470., 132.),
+            &Event::Release {
+                button: 0x111,
+                time: 1201,
+                serial,
+            },
+        );
+        assert!(self.context.is_some());
+    }
     fn probe_click(&mut self, pos: (f64, f64)) {
         use smithay_client_toolkit::seat::pointer::{PointerEventKind as E, BTN_LEFT};
         let serial = self.probe.as_ref().unwrap().enter_serial.unwrap();
@@ -133,7 +154,32 @@ impl crate::AppState {
                 self.key(key(Keysym::Right));
                 self.key(key(Keysym::Escape));
             }
+            "context" => {
+                self.probe_context();
+                self.pointer_event((490., 220.), &Event::Motion { time: 1202 });
+                assert_eq!(
+                    self.context.as_ref().unwrap().hover,
+                    Some(crate::context::Action::Right)
+                );
+                eprintln!("context open");
+            }
+            "clear-buffer" => {
+                self.probe_context();
+                self.key(key(Keysym::Up));
+                assert_eq!(
+                    self.context.as_ref().unwrap().hover,
+                    Some(crate::context::Action::Clear)
+                );
+                self.key(key(Keysym::Return));
+                assert!(self.context.is_none());
+                let screen = self.active.session.as_ref().unwrap().screen();
+                assert_eq!(screen.cursor_position().0, 0);
+                assert_eq!(screen.retained_rows().count(), usize::from(screen.size().0));
+                eprintln!("buffer cleared");
+            }
             "server-frame" => {
+                self.key(key(Keysym::Escape));
+                assert!(self.context.is_none());
                 self.probe.as_mut().unwrap().saved_frame = Some(self.frame);
                 self.frame = Default::default();
                 self.invalidate_grid();
@@ -419,9 +465,15 @@ impl crate::AppState {
                         serial,
                     },
                 );
-                self.copy_selection(serial);
+                self.probe_context();
+                assert!(self.menu_enabled(crate::context::Action::Copy));
+                self.probe_click((500., 152.));
             }
-            "paste" => self.request_paste(),
+            "paste" => {
+                self.probe_context();
+                assert!(self.menu_enabled(crate::context::Action::Paste));
+                self.probe_click((500., 182.));
+            }
             "up" | "down" => {
                 let discrete = if command == "up" { -1 } else { 1 };
                 self.pointer_event(

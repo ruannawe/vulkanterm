@@ -42,7 +42,7 @@ A [geometria](https://github.com/pioner92/metalterm/blob/6a4306a33ab287d359da516
 | Prompt nativo | Preservar a edição do bash, fish e Nu e do zsh com dock desligado. Clique que move o cursor depende da capacidade anunciada pelo shell. Não confundir clique com arrasto de seleção. |
 | Programa interativo | Ocultar o dock e devolver a altura ao programa, inclusive em REPL e agentes que ficam na tela principal. Ao encerrar, restaurar o editor no lugar correto. |
 | Status | Usar diretório e contexto do painel ativo. Mostrar indicadores Git quando houver repositório e ambiente Python quando informado. Truncar caminhos longos sem encobrir o prompt. |
-| Links e seleção | Modificador e ponteiro destacam somente o destino clicável. Duplo clique seleciona palavra, triplo seleciona linha sem brancos finais. Menu de contexto oferece copiar, colar, dividir e limpar com ações indisponíveis desabilitadas. |
+| Links e seleção | Modificador e ponteiro destacam somente o destino clicável. Duplo clique seleciona palavra, triplo seleciona linha sem brancos finais. O [menu de contexto](visual/context.png) oferece copiar, colar, dividir e limpar com ações indisponíveis desabilitadas. |
 
 Fontes — [indicador de rolagem](https://github.com/pioner92/metalterm/blob/6a4306a33ab287d359da516ded21c34d30b21791/crates/mt-gpu/src/rail.rs), [editor do dock](https://github.com/pioner92/metalterm/blob/6a4306a33ab287d359da516ded21c34d30b21791/crates/mt-gpu/src/renderer/dock_selection.rs), [contexto do shell](https://github.com/pioner92/metalterm/blob/6a4306a33ab287d359da516ded21c34d30b21791/crates/mt-core/src/shell_context.rs), [suporte por shell](https://github.com/pioner92/metalterm/blob/6a4306a33ab287d359da516ded21c34d30b21791/docs/nushell-integration.md) e [mudanças recentes](https://github.com/pioner92/metalterm/blob/6a4306a33ab287d359da516ded21c34d30b21791/release-notes/0.2.1.md).
 
@@ -82,8 +82,8 @@ A [lista de referência](https://github.com/pioner92/metalterm/blob/6a4306a33ab2
 | Copiar e colar | ⌘C / ⌘V | Ctrl+Shift+C / Ctrl+Shift+V, disponíveis |
 | Página anterior/seguinte | Shift+Page Up / Page Down | Disponíveis |
 | Busca, próxima e anterior | ⌘F, ⌘G, ⌘⇧G | Ctrl+Shift+F, Enter e Shift+Enter |
-| Usar seleção, voltar à seleção, selecionar tudo | ⌘E, ⌘J, ⌘A | T05/U01 |
-| Paleta e limpar histórico | ⌘⇧P, ⌘K | Ctrl+Shift+P disponível. Validar limpeza em U02 |
+| Usar seleção, voltar à seleção, selecionar tudo | ⌘E, ⌘J, ⌘A | Ctrl+Shift+F usa a seleção. Ctrl+Shift+J volta à borda mais próxima. Ctrl+Shift+A seleciona o histórico e a tela ocupada |
+| Paleta e limpar histórico | ⌘⇧P, ⌘K | Ctrl+Shift+P e Ctrl+Shift+K. A limpeza mantém a linha do cursor e fica indisponível em tela alternativa |
 | Preferências e zoom | ⌘ vírgula, ⌘+ / ⌘− / ⌘0 | C02/T03 |
 | Comando anterior e seguinte | ⌘↑ / ⌘↓ | Ctrl+Shift+↑ / ↓ |
 | Janela, aba, alternar aba | ⌘N, ⌘T, ⌘⇧[ / ⌘⇧], Ctrl+Tab | Ctrl+Shift+N / T e Ctrl+Page Up / Page Down |

@@ -50,6 +50,18 @@ impl Grid {
         crate::row::Row::new(self.size.cols)
     }
 
+    pub(crate) fn clear_except_cursor(&mut self) {
+        self.scrollback.clear();
+        self.scrollback_offset = 0;
+        self.shifted += usize::from(self.pos.row);
+        self.rows.swap(0, usize::from(self.pos.row));
+        self.pos.row = 0;
+        self.rows[0].wrap(false);
+        for row in &mut self.rows[1..] {
+            row.clear(crate::attrs::Attrs::default());
+        }
+    }
+
     pub fn clear(&mut self) {
         self.pos = Pos::default();
         self.saved_pos = Pos::default();

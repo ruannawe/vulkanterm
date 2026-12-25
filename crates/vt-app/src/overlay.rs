@@ -19,6 +19,7 @@ const ACTIONS: &[&str] = &[
     "Settings   Ctrl+,",
     "Select all   Ctrl+Shift+A",
     "Scroll to selection   Ctrl+Shift+J",
+    "Clear buffer   Ctrl+Shift+K",
 ];
 
 #[derive(Default)]
@@ -204,6 +205,7 @@ impl AppState {
                     Some(12) => self.settings = Some(Default::default()),
                     Some(13) => self.select_all(),
                     Some(14) => self.scroll_to_selection(),
+                    Some(15) => self.clear_buffer(),
                     _ => {}
                 }
                 self.invalidate_grid();

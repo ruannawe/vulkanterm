@@ -360,6 +360,7 @@ impl AppState {
         })
     }
     fn activate(&mut self, index: usize, id: usize) {
+        self.context = None;
         self.ws.drag = None;
         let old = self.ws.id();
         if old != id {
@@ -432,6 +433,7 @@ impl AppState {
         self.activate(index, id);
     }
     fn close_pane(&mut self, id: usize) {
+        self.context = None;
         self.ws.drag = None;
         if self.ws.closing == Some(id) {
             self.ws.confirm = false;
@@ -508,6 +510,7 @@ impl AppState {
         self.invalidate_grid();
     }
     pub fn request_exit(&mut self) {
+        self.context = None;
         self.picker = None;
         self.apply_colors();
         if self.confirm_close == "never"

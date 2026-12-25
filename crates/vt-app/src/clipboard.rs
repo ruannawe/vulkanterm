@@ -37,6 +37,15 @@ pub struct Clipboard {
 }
 
 impl Clipboard {
+    pub fn has_text(&self) -> bool {
+        self.device
+            .as_ref()
+            .and_then(|d| d.data().selection_offer())
+            .is_some_and(|offer| {
+                offer.with_mime_types(|types| FORMATS.iter().any(|f| types.iter().any(|t| t == f)))
+            })
+    }
+
     pub fn new(manager: Option<DataDeviceManagerState>) -> Self {
         Self {
             manager,
