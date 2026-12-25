@@ -428,6 +428,49 @@ mod tests {
         assert_eq!(marks, [Some((0, 3)), Some((0, 8))]);
     }
     #[test]
+    fn a_single_row_pane_wraps_into_history() {
+        for limit in [0, 10] {
+            let mut p = vt100::Parser::new(3, 20, limit);
+            p.screen_mut().reflow(1, 4, &mut []);
+            p.process("abc界xyZ".as_bytes());
+            assert_eq!(p.screen().contents(), "Z");
+            if limit > 0 {
+                p.screen_mut().reflow(3, 20, &mut []);
+                assert_eq!(p.screen().contents(), "abc界xyZ");
+            }
+        }
+    }
+
+    #[test]
+    fn resize_between_utf8_fragments_preserves_live_output_and_selection() {
+        let mut p = vt100::Parser::new(8, 60, 10000);
+        p.process(b"selected text\r\n");
+        let mut marks = [Some((0, 0)), Some((0, 12))];
+        let mut expected = String::from("selected text\n");
+        for (i, cols) in (18..=64).chain((18..64).rev()).enumerate() {
+            let line = format!("{i:03} abcdefghijklmnopqrstuvwxyz界0123456789");
+            let split = line.find('界').unwrap() + 1;
+            p.process(&line.as_bytes()[..split]);
+            p.screen_mut().reflow(6 + cols % 5, cols, &mut marks);
+            p.process(&line.as_bytes()[split..]);
+            p.process(b"\r\n");
+            expected.push_str(&line);
+            expected.push('\n');
+            let screen = p.screen();
+            assert_eq!(screen.cursor_position().1, 0);
+            let selected = screen.selection_text(marks[0].unwrap(), marks[1].unwrap());
+            assert_eq!(selected.as_deref(), Some("selected text"));
+        }
+        p.process(b"done");
+        expected.push_str("done");
+        let screen = p.screen();
+        let end = screen.content_end_row();
+        let actual = screen.selection_text((0, 0), (end, 3)).unwrap();
+        assert_eq!(actual, expected);
+        assert_eq!(screen.cursor_position().1, 4);
+    }
+
+    #[test]
     fn reflow_anchors_scrolled_view_and_limits() {
         let mut p = vt100::Parser::new(4, 12, 10000);
         for n in 0..10000 {

@@ -867,30 +867,14 @@ impl Screen {
             // width() can only return 0, 1, or 2
             .unwrap();
 
-        // it doesn't make any sense to wrap if the last column in a row
-        // didn't already have contents. don't try to handle the case where a
-        // character wraps because there was only one column left in the
-        // previous row - literally everything handles this case differently,
-        // and this is tmux behavior (and also the simplest). i'm open to
-        // reconsidering this behavior, but only with a really good reason
-        // (xterm handles this by introducing the concept of triple width
-        // cells, which i really don't want to do).
-        let mut wrap = false;
-        if pos.col > size.cols - width {
-            let last_cell = self
-                .grid()
-                .drawing_cell(crate::grid::Pos {
-                    row: pos.row,
-                    col: size.cols - 1,
-                })
-                // pos.row is valid, since it comes directly from
-                // self.grid().pos() which we assume to always have a valid
-                // row value. size.cols - 1 is also always a valid column.
-                .unwrap();
-            if last_cell.has_contents() || last_cell.is_wide_continuation() {
-                wrap = true;
-            }
-        }
+        // A wide glyph may wrap one column early. The unused last cell
+        // is padding, not a hard line break in the copied or reflowed text.
+        let wrap = pos.col > size.cols - width
+            && pos.col.checked_sub(1).is_some_and(|col| {
+                self.grid()
+                    .drawing_cell(crate::grid::Pos { row: pos.row, col })
+                    .is_some_and(|cell| cell.has_contents() || cell.is_wide_continuation())
+            });
         self.grid_mut().col_wrap(width, wrap);
         let pos = self.grid().pos();
 

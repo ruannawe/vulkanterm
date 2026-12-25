@@ -693,17 +693,18 @@ impl Grid {
 
     pub fn col_wrap(&mut self, width: u16, wrap: bool) {
         if self.pos.col > self.size.cols - width {
-            let mut prev_pos = self.pos;
+            let previous = self.pos.row;
             self.pos.col = 0;
             let scrolled = self.row_inc_scroll(1);
-            prev_pos.row -= scrolled;
-            let new_pos = self.pos;
-            self.drawing_row_mut(prev_pos.row)
-                // we assume self.pos.row is always valid, and so prev_pos.row
-                // must be valid because it is always less than or equal to
-                // self.pos.row
-                .unwrap()
-                .wrap(wrap && prev_pos.row + 1 == new_pos.row);
+            if let Some(row) = previous.checked_sub(scrolled) {
+                let adjacent = row + 1 == self.pos.row;
+                self.rows[usize::from(row)].wrap(wrap && adjacent);
+            } else if !self.scroll_region_active() {
+                // In a one-row pane the previous row already entered history.
+                if let Some(row) = self.scrollback.back_mut() {
+                    row.wrap(wrap);
+                }
+            }
         }
     }
 
