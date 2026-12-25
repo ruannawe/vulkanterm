@@ -46,6 +46,7 @@ Bash, Zsh, and Fish have built-in session integrations. Nushell uses its native 
 | Ctrl+Shift+P | Open the [command palette](docs/visual/palette.png). Search for **Themes** to preview a theme with the arrow keys |
 | Ctrl+Shift+F | [Find](docs/visual/search.png) selected text or enter a query. Enter and Shift+Enter move between matches |
 | Alt+C / R / W in Find | Toggle case sensitivity, regular expressions, or whole words |
+| Ctrl+Shift+A / J | Select all retained text in the focused pane or scroll to the nearest edge of the selection |
 | Ctrl+Shift+C / V | Copy or paste |
 | Shift+Page Up / Page Down | Scroll through history. Shift+Home / End jumps to the top or bottom |
 | Ctrl+Shift+↑ / ↓ | Jump between prompts with OSC 133 integration |

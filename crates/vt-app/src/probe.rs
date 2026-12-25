@@ -359,6 +359,22 @@ impl crate::AppState {
                     );
                 }
                 self.copy_selection(serial);
+                self.scroll_history(100);
+                self.mods.ctrl = true;
+                self.mods.shift = true;
+                self.key(key(Keysym::J));
+                let screen = self.active.session.as_ref().unwrap().screen();
+                assert!(screen.scrollback() < 100);
+                assert!(screen.contents().contains(&(last - 45).to_string()));
+                assert_eq!(self.active.selection.text(screen).unwrap(), expected);
+                let offset = screen.scrollback();
+                self.key(key(Keysym::A));
+                self.mods = Default::default();
+                let screen = self.active.session.as_ref().unwrap().screen();
+                assert_eq!(screen.scrollback(), offset);
+                let all = self.active.selection.text(screen).unwrap();
+                assert!(all.contains("\n1\n2\n3\n"));
+                assert!(all.contains("\n9999\n10000"));
                 self.clear_selection();
                 eprintln!("history selection verified");
             }

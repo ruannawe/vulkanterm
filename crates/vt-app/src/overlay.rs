@@ -17,6 +17,8 @@ const ACTIONS: &[&str] = &[
     "Split left",
     "Split up",
     "Settings   Ctrl+,",
+    "Select all   Ctrl+Shift+A",
+    "Scroll to selection   Ctrl+Shift+J",
 ];
 
 #[derive(Default)]
@@ -181,7 +183,7 @@ impl AppState {
                 let action = self.active.overlay.actions().nth(self.active.overlay.index);
                 self.active.overlay = Overlay::default();
                 match action {
-                    Some(0) => self.active.overlay.mode = FindInScrollback,
+                    Some(0) => self.show_overlay(FindInScrollback),
                     Some(1) => self.scroll_history(isize::MAX),
                     Some(2) => self.scroll_history(isize::MIN),
                     Some(3) => self.font.size = (self.font.size + 1.).min(128.),
@@ -200,6 +202,8 @@ impl AppState {
                     Some(10) => self.open_side(Some(true), true),
                     Some(11) => self.open_side(Some(false), true),
                     Some(12) => self.settings = Some(Default::default()),
+                    Some(13) => self.select_all(),
+                    Some(14) => self.scroll_to_selection(),
                     _ => {}
                 }
                 self.invalidate_grid();

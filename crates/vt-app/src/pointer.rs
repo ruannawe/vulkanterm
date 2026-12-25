@@ -20,6 +20,29 @@ pub struct Selection {
 }
 
 impl Selection {
+    fn all(screen: &vt_shell::Screen) -> Self {
+        let start = (*screen.retained_rows().start(), 0);
+        let end = (screen.content_end_row(), screen.size().1 - 1);
+        Self {
+            range: Some((start, end)),
+            ..Default::default()
+        }
+    }
+
+    fn reveal_delta(&self, top: usize, height: usize) -> isize {
+        let Some(((start, _), (end, _))) = self.range else {
+            return 0;
+        };
+        let bottom = top + height - 1;
+        if end < top {
+            (top - end) as isize
+        } else if start > bottom {
+            -((start - bottom) as isize)
+        } else {
+            0
+        }
+    }
+
     pub fn move_end(
         &mut self,
         s: &vt_shell::Screen,
@@ -111,6 +134,39 @@ impl AppState {
     pub fn invalidate_grid(&mut self) {
         self.batch = None;
         self.dirty = true;
+    }
+
+    pub fn select_all(&mut self) {
+        if let Some(session) = &self.active.session {
+            self.active.selection = Selection::all(session.screen());
+            self.invalidate_grid();
+        }
+    }
+
+    pub fn scroll_to_selection(&mut self) {
+        if let Some(session) = &self.active.session {
+            let screen = session.screen();
+            // A pinned prompt takes the last visible row while reading history.
+            let grid = self.grid();
+            let Some((_, area)) = self
+                .ws
+                .layout(grid.area())
+                .into_iter()
+                .find(|(id, _)| *id == self.ws.id())
+            else {
+                return;
+            };
+            let view = grid.view(area, session, self.window_pixels());
+            let pinned = view.dock.is_some() && screen.scrollback() > 0;
+            let height = usize::from(screen.size().0) - usize::from(pinned);
+            let delta = self
+                .active
+                .selection
+                .reveal_delta(screen.viewport_index(), height.max(1));
+            if delta != 0 {
+                self.scroll_history(delta);
+            }
+        }
     }
 
     pub fn clear_selection(&mut self) {
@@ -518,6 +574,41 @@ delegate_shm!(AppState);
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn select_all_skips_unused_rows_but_keeps_the_cursor_line() {
+        let mut p = vt100::Parser::new(6, 12, 10);
+        p.process(b"first\r\nsecond\r\n");
+        let selected = || Selection::all(p.screen()).text(p.screen()).unwrap();
+        assert_eq!(selected(), "first\nsecond\n");
+        p.process(b"third\x1b[H");
+        assert_eq!(
+            Selection::all(p.screen()).text(p.screen()).unwrap(),
+            "first\nsecond\nthird"
+        );
+    }
+
+    #[test]
+    fn select_all_uses_retained_rows_even_when_scrolled() {
+        let mut p = vt100::Parser::new(2, 12, 1);
+        p.process("gone\r\nfirst\r\n\r\n界".as_bytes());
+        p.screen_mut().set_scrollback(1);
+        assert_eq!(
+            Selection::all(p.screen()).text(p.screen()).unwrap(),
+            "first\n\n界"
+        );
+        assert_eq!(p.screen().scrollback(), 1);
+    }
+
+    #[test]
+    fn reveal_only_moves_to_the_nearest_hidden_edge() {
+        let mut selection = Selection::default();
+        assert_eq!(selection.reveal_delta(0, 5), 0);
+        selection.range = Some(((10, 1), (20, 2)));
+        for (top, delta) in [(0, -6), (6, 0), (15, 0), (20, 0), (25, 5)] {
+            assert_eq!(selection.reveal_delta(top, 5), delta);
+        }
+    }
+
     #[test]
     fn selection_tracks_scrolling() {
         let mut p = vt100::Parser::new(3, 10, 20);

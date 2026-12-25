@@ -96,6 +96,13 @@ impl AppState {
         {
             return;
         }
+        if self.mods.ctrl && self.mods.shift && !self.mods.alt {
+            match event.keysym {
+                Keysym::A | Keysym::a => return self.select_all(),
+                Keysym::J | Keysym::j => return self.scroll_to_selection(),
+                _ => {}
+            }
+        }
         if self.mods.shift && matches!(event.keysym, Keysym::Home | Keysym::End) {
             self.scroll_history(if event.keysym == Keysym::Home {
                 isize::MAX

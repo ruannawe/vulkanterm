@@ -97,6 +97,19 @@ impl Screen {
         grid.first_retained()..=grid.shifted + usize::from(self.size().0) - 1
     }
 
+    /// Last occupied live row or cursor row, independent of scrollback offset.
+    pub fn content_end_row(&self) -> usize {
+        let grid = self.grid();
+        let (rows, cols) = self.size();
+        let cursor = self.cursor_position().0;
+        let last = (cursor + 1..rows).rev().find(|&r| {
+            grid.drawing_row(r).is_some_and(|row| {
+                (0..cols).any(|c| row.get(c).is_some_and(crate::Cell::has_contents))
+            })
+        });
+        grid.shifted + usize::from(last.unwrap_or(cursor))
+    }
+
     /// Copy inclusive selection endpoints without moving the viewport.
     pub fn selection_text(&self, start: (usize, u16), end: (usize, u16)) -> Option<String> {
         let cols = self.size().1;
