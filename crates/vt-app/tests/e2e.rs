@@ -1,0 +1,575 @@
+#![cfg(all(target_os = "linux", feature = "e2e"))]
+
+#[path = "e2e/metrics.rs"]
+mod metrics;
+
+use metrics::Sample;
+use serde_json::json;
+use std::{
+    fs::{self, File},
+    io::{BufReader, Write},
+    path::Path,
+    process::{Child, Command, Stdio},
+    thread::sleep,
+    time::{Duration, Instant},
+};
+
+const WARMUP: usize = 10;
+const INTERVALS: usize = 120;
+const TOTAL: usize = WARMUP + INTERVALS + 1;
+
+struct Process(Child);
+impl Drop for Process {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn wait_for(label: &str, mut ready: impl FnMut() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while !ready() {
+        assert!(Instant::now() < deadline, "timeout waiting for {label}");
+        sleep(Duration::from_millis(3));
+    }
+}
+
+fn callbacks(log: &Path) -> Vec<u64> {
+    fs::read_to_string(log)
+        .unwrap()
+        .lines()
+        .filter_map(|s| s.strip_prefix("callback ")?.parse().ok())
+        .collect()
+}
+
+fn verify_image(path: &Path, selected: bool) {
+    let decoder = png::Decoder::new(BufReader::new(File::open(path).unwrap()));
+    let mut reader = decoder.read_info().unwrap();
+    let mut data = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut data).unwrap();
+    assert_eq!((info.width, info.height), (800, 480));
+    assert_eq!(info.bit_depth, png::BitDepth::Eight);
+    assert!(matches!(
+        info.color_type,
+        png::ColorType::Rgb | png::ColorType::Rgba
+    ));
+    let channels = info.color_type.samples();
+    let mut highlight = 0;
+    let mut red = 0;
+    let mut cursor = 0;
+    let mut ink = [0; 5];
+    let mut background = 0;
+    for (i, p) in data[..info.buffer_size()]
+        .chunks_exact(channels)
+        .enumerate()
+    {
+        let (x, y) = (i % 800, i / 800);
+        if (16..116).contains(&x) && (44..67).contains(&y) && p[..3] == [54, 91, 147] {
+            highlight += 1;
+        }
+        if p[0].abs_diff(16) < 6 && p[1].abs_diff(32) < 6 && p[2].abs_diff(48) < 6 {
+            background += 1;
+        }
+        if (16..46).contains(&x) && (67..90).contains(&y) && p[..3] == [255, 0, 0] {
+            red += 1;
+        }
+        if (16..18).contains(&x) && (182..205).contains(&y) && p[1] > 150 {
+            cursor += 1;
+        }
+        if x >= 16 && y >= 44 && p[1] > 155 && p[0] < 80 && p[2] > 85 {
+            // 16px font, 23px line height. The second line has a red ANSI background.
+            if let Some(line) = [0, 2, 3, 4, 5].iter().position(|&n| n == (y - 44) / 23) {
+                ink[line] += 1;
+            }
+        }
+    }
+    if selected {
+        assert!(highlight > 1300, "selection missing: {highlight}");
+    } else {
+        assert_eq!(highlight, 0);
+    }
+    assert!(red > 600, "missing red ANSI background: {red}");
+    assert!(cursor >= 40, "missing cursor: {cursor}");
+    assert!(
+        background > 800 * 418 * 9 / 10,
+        "unexpected background: {background} pixels"
+    );
+    assert!(
+        ink.iter().all(|&n| n > 40),
+        "missing text, green pixels per line: {ink:?}"
+    );
+}
+
+#[test]
+#[ignore = "requires Weston with GL, Vulkan and a monospace font"]
+fn wayland_vulkan() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("vulkanterm-e2e");
+    fs::create_dir_all(&out).unwrap();
+    println!("Artifacts: {}", out.display());
+    let command = |name: &str| {
+        let mut cmd = Command::new(name);
+        cmd.current_dir(root)
+            .env("XDG_RUNTIME_DIR", root)
+            .env("XDG_CONFIG_HOME", root)
+            .env("WAYLAND_DISPLAY", "vt-test")
+            .env_remove("WAYLAND_SOCKET")
+            .env_remove("DISPLAY");
+        cmd
+    };
+    let mut weston = Process(
+        command("weston")
+            .args([
+                "--no-config",
+                "--backend=headless",
+                "--fake-seat",
+                "--renderer=gl",
+                "--shell=kiosk",
+                "--width=800",
+                "--height=480",
+                "--refresh-rate=60000",
+                "--idle-time=0",
+                "--debug",
+                "--socket=vt-test",
+            ])
+            .stderr(File::create(out.join("weston.log")).unwrap())
+            .spawn()
+            .expect("weston"),
+    );
+    wait_for("Weston", || {
+        assert!(weston.0.try_wait().unwrap().is_none(), "see weston.log");
+        std::os::unix::net::UnixStream::connect(root.join("vt-test")).is_ok()
+    });
+    fs::create_dir(root.join("vulkanterm")).unwrap();
+    fs::write(
+        root.join("vulkanterm/config.toml"),
+        r#"
+[window]
+opacity = 1.0
+[colors]
+background = '#102030'
+foreground = '#30ef90'
+[font]
+size = 16.0
+[motion]
+cursor_motion = "off"
+[typography]
+line_height = 1.4
+"#,
+    )
+    .unwrap();
+    let hz = metrics::ticks_per_second();
+    let log = out.join("frames.log");
+    let mut app_cmd = command(env!("CARGO_BIN_EXE_vulkanterm"));
+    app_cmd
+        .env("VT_E2E_REDRAWS", (TOTAL - 1).to_string())
+        .env("RUST_LOG", "info")
+        .env("SHELL", "/bin/sh")
+        .env("HOME", root)
+        .env("PS1", "")
+        .env_remove("ZDOTDIR")
+        .env_remove("PROMPT_COMMAND")
+        .env_remove("PS0")
+        .env("XDG_DATA_HOME", root)
+        .env("XDG_CACHE_HOME", root)
+        .env("XDG_STATE_HOME", root)
+        .env_remove("ENV")
+        .env_remove("BASH_ENV")
+        .stdin(Stdio::piped())
+        .stdout(File::create(out.join("app.log")).unwrap())
+        .stderr(File::create(&log).unwrap());
+    let start = Instant::now();
+    let mut app = Process(app_cmd.spawn().unwrap());
+    let pid = app.0.id();
+    // Only the shell can produce the escape sequences below. The final DECCKM
+    // marks a complete screen, independent of how the PTY splits its reads.
+    let input = app.0.stdin.as_mut().unwrap();
+    writeln!(input,r"printf '\033[2J\033[Hvulkanterm  |  Wayland + Vulkan\n\033[48;2;255;0;0m   \033[0m\nShell interativo\nAcentuação: ação, café, São Paulo\nSímbolos:   → ← ≥ ≤ ≠  │ ┌─┐\nGrade: '; stty size; printf '\033[?1h'").unwrap();
+    let mut until = |n| {
+        wait_for("frame callback", || {
+            assert!(
+                app.0.try_wait().unwrap().is_none(),
+                "see app.log and frames.log"
+            );
+            callbacks(&log).len() >= n
+        })
+    };
+    until(1);
+    let startup = start.elapsed();
+    until(WARMUP + 1);
+    let active_start = Sample::read(pid);
+    until(TOTAL);
+    let active_end = Sample::read(pid);
+    sleep(Duration::from_millis(300));
+    let idle_start = Sample::read(pid);
+    let before = fs::read_to_string(&log).unwrap();
+    sleep(Duration::from_secs(3));
+    let idle_end = Sample::read(pid);
+    let after = fs::read_to_string(&log).unwrap();
+    assert!(app.0.try_wait().unwrap().is_none());
+    let submitted = |s: &str| s.lines().filter(|&l| l == "submitted").count();
+    assert_eq!(submitted(&before), TOTAL, "unexpected submission count");
+    assert_eq!(submitted(&after), submitted(&before), "redrew while idle");
+    let times = callbacks(&log);
+    assert_eq!(times.len(), TOTAL);
+    let mut intervals: Vec<_> = times[WARMUP..]
+        .windows(2)
+        .map(|w| (w[1] - w[0]) as f64 / 1000.0)
+        .collect();
+    intervals.sort_by(f64::total_cmp);
+    let mut report = json!({
+        "first_callback_observed_ms":startup.as_secs_f64()*1000.0,
+        "callback_intervals":intervals.len(),
+        "callback_ms_p50":intervals[INTERVALS/2-1],
+        "callback_ms_p95":intervals[INTERVALS*95/100-1],
+        "active":active_end.since(&active_start,hz),
+        "idle":idle_end.since(&idle_start,hz),
+        "idle_submissions":submitted(&after)-submitted(&before),
+    });
+    let capture = |name: &str, selected: bool| {
+        let mut shot = Process(
+            command("weston-screenshooter")
+                .spawn()
+                .expect("weston-screenshooter"),
+        );
+        wait_for("screenshot", || shot.0.try_wait().unwrap().is_some());
+        assert!(shot.0.wait().unwrap().success());
+        let png = fs::read_dir(root)
+            .unwrap()
+            .flatten()
+            .map(|e| e.path())
+            .find(|p| p.extension().is_some_and(|e| e == "png"))
+            .expect("Weston PNG");
+        fs::copy(&png, out.join(name)).unwrap();
+        if matches!(name, "preview.png" | "selection.png") {
+            verify_image(&png, selected);
+        } else if matches!(
+            name,
+            "dock.png"
+                | "panes.png"
+                | "shatter.png"
+                | "word.png"
+                | "scrolled.png"
+                | "split.png"
+                | "theme.png"
+                | "client.png"
+                | "server.png"
+                | "default.png"
+                | "tabs.png"
+                | "palette.png"
+        ) {
+            let mut reader = png::Decoder::new(BufReader::new(File::open(&png).unwrap()))
+                .read_info()
+                .unwrap();
+            let mut data = vec![0; reader.output_buffer_size().unwrap()];
+            let info = reader.next_frame(&mut data).unwrap();
+            let pixel = |x: usize, y: usize| {
+                let off = (800 * y + x) * info.color_type.samples();
+                &data[off..off + 3]
+            };
+            match name {
+                "panes.png" => {
+                    for (x, y) in [(360, 398), (720, 169), (720, 398)] {
+                        assert_ne!(
+                            pixel(x, y),
+                            pixel(x, y - 2),
+                            "missing pane input rule at {x}, {y}"
+                        );
+                        assert_ne!(
+                            pixel(x, y + 48),
+                            pixel(x, y + 46),
+                            "missing pane status at {x}, {y}"
+                        );
+                    }
+                }
+                "shatter.png" => {
+                    assert!(
+                        (407..433).any(|y| (264..277).any(|x| pixel(x, y)[0] > 38)),
+                        "missing deletion particles"
+                    );
+                }
+                "word.png" => {
+                    assert!(
+                        (414..429).all(|y| (212..277).all(|x| pixel(x, y)[0] < 35)),
+                        "word still visible"
+                    );
+                    assert!(pixel(205, 422)[0] > 190, "cursor did not settle");
+                }
+                "scrolled.png" => assert_ne!(
+                    pixel(410, 398),
+                    pixel(410, 396),
+                    "input lost while scrolling"
+                ),
+                "dock.png" => {
+                    assert_ne!(pixel(400, 398), pixel(400, 395), "missing dock rule");
+                    assert_ne!(pixel(400, 446), pixel(400, 445), "missing status rule");
+                }
+                "split.png" => {
+                    assert_ne!(pixel(399, 200), pixel(398, 200));
+                    assert_ne!(pixel(510, 251), pixel(510, 252));
+                }
+                "client.png" => {
+                    assert!((7..27).all(|y| (655..675).any(|x| pixel(x, y)[0] > 135)));
+                    assert!(pixel(777, 17)[0] > 120, "missing close control");
+                }
+                "server.png" => {
+                    assert!((7..27).all(|y| (767..787).any(|x| pixel(x, y)[0] > 135)));
+                    assert_eq!(pixel(777, 17), pixel(700, 17));
+                }
+                "default.png" => {
+                    assert_eq!(pixel(400, 400), [11, 11, 15]);
+                    assert!(pixel(25, 17)[0] > 120);
+                    assert_eq!(pixel(59, 17), pixel(80, 17));
+                    let gear = (0..=3)
+                        .map(|controls| 777 - 34 * controls - if controls > 0 { 10 } else { 0 })
+                        .any(|x| {
+                            (7..27)
+                                .filter(|&y| (x - 10..x + 10).any(|i| pixel(i, y)[0] > 135))
+                                .count()
+                                >= 18
+                        });
+                    assert!(gear, "settings icon too small");
+                    assert_ne!(pixel(400, 446), pixel(400, 400));
+                }
+                "tabs.png" => assert_eq!(pixel(300, 44), [255, 180, 110]),
+                "palette.png" => assert_eq!(pixel(90, 145), [255, 180, 110]),
+                _ => {
+                    let bright = data[..info.buffer_size()]
+                        .chunks_exact(info.color_type.samples())
+                        .filter(|p| p[0] > 190 && p[1] > 190 && p[2] > 190)
+                        .count();
+                    assert!(bright > 300000, "missing light material: {bright}");
+                }
+            }
+        }
+        fs::remove_file(png).unwrap();
+    };
+    capture("preview.png", false);
+
+    let marker = |event: &str| {
+        wait_for(event, || {
+            fs::read_to_string(&log)
+                .unwrap()
+                .lines()
+                .any(|s| s == event)
+        })
+    };
+    let snapshot = |app: &mut Process, name: &str| {
+        writeln!(app.0.stdin.as_mut().unwrap(), "@probe:capture {name}").unwrap();
+        marker(&format!("shown {name}"));
+        capture(&format!("{name}.png"), false);
+    };
+    writeln!(app.0.stdin.as_mut().unwrap(), "@probe:select").unwrap();
+    marker("clipboard ready");
+    wait_for("selection frame", || callbacks(&log).len() > TOTAL);
+    capture("selection.png", true);
+    writeln!(app.0.stdin.as_mut().unwrap(), "@probe:paste").unwrap();
+    marker("paste echoed");
+    let scroll_start = Instant::now();
+    writeln!(app.0.stdin.as_mut().unwrap(), "\x15seq 10000").unwrap();
+    wait_for("last line after scroll", || {
+        assert!(app.0.try_wait().unwrap().is_none());
+        fs::read_to_string(&log)
+            .unwrap()
+            .lines()
+            .any(|line| line == "scroll complete")
+    });
+    report["scroll_10000_ms"] = json!(scroll_start.elapsed().as_secs_f64() * 1000.0);
+    report["rss_after_scroll_kib"] = json!(Sample::read(pid).rss);
+
+    writeln!(app.0.stdin.as_mut().unwrap(), "@probe:up").unwrap();
+    marker("history offset 3");
+    writeln!(app.0.stdin.as_mut().unwrap(), "@probe:down").unwrap();
+    marker("history offset 0");
+    let save = |text: &str| {
+        let tmp = root.join("vulkanterm/next");
+        fs::write(&tmp, text).unwrap();
+        fs::rename(tmp, root.join("vulkanterm/config.toml")).unwrap();
+    };
+    save("[shell]\nscrollback=50001");
+    marker("rejected invalid shell.scrollback");
+    save("[shell]\nscrollback=50000");
+    marker("reload 50000");
+    writeln!(app.0.stdin.as_mut().unwrap(), "@probe:top").unwrap();
+    marker("deep history");
+    writeln!(app.0.stdin.as_mut().unwrap(), "@probe:bottom").unwrap();
+    marker("live restored");
+    writeln!(app.0.stdin.as_mut().unwrap(), "@probe:search").unwrap();
+    marker("search hit");
+    snapshot(&mut app, "search");
+    writeln!(app.0.stdin.as_mut().unwrap(), "@probe:palette").unwrap();
+    marker("palette live");
+    for (cmd, expected) in [
+        ("@probe:tabs", "pty TAB_OK"),
+        ("@probe:split", "pty 10 42"),
+        ("@probe:drag", "drag restored"),
+        ("@probe:cancel", "cancelled"),
+        ("exit", "closed 3"),
+        ("stty size", "pty 22 42"),
+        ("exit", "closed 2"),
+        ("printf FULL: && stty size", "pty FULL:22 85"),
+        ("exit", "closed 1"),
+        ("@probe:original", "original restored"),
+        (
+            r"printf '\033[2J\033[H\033]7;file:///home/dev/vulkanterm\007\033[33m❯\033[0m cargo build --release\n   \033[32mCompiling\033[0m vt-gpu v0.1.0\n   \033[32mCompiling\033[0m vt-shell v0.1.0\n   \033[32mCompiling\033[0m vulkanterm v0.1.0\n    \033[32mFinished\033[0m release profile [optimized]\n\n\033[33m❯\033[0m ls\n\033[34mcrates   docs   target   vendor\033[0m   Cargo.toml   README.md   shell.nix\n\nReady.\n\n\033[33m❯\033[0m '",
+            "pty Ready.",
+        ),
+        ("@probe:server-frame", "server layout"),
+        ("@probe:client-frame", "client layout"),
+        ("@probe:actions", "actions open"),
+        ("@probe:theme", "preview material"),
+        ("@probe:save", "theme saved"),
+    ] {
+        writeln!(app.0.stdin.as_mut().unwrap(), "{cmd}").unwrap();
+        marker(expected);
+        match cmd {
+            "@probe:tabs" => {
+                sleep(Duration::from_millis(270));
+                snapshot(&mut app, "tabs")
+            }
+            "@probe:split" => snapshot(&mut app, "split"),
+            "@probe:server-frame" => snapshot(&mut app, "server"),
+            "@probe:client-frame" => snapshot(&mut app, "client"),
+            "@probe:actions" => snapshot(&mut app, "palette"),
+            _ if expected == "pty Ready." => snapshot(&mut app, "default"),
+            "@probe:theme" => snapshot(&mut app, "theme"),
+            _ => {}
+        }
+    }
+    let saved = fs::read_to_string(root.join("vulkanterm/config.toml")).unwrap();
+    assert!(saved.contains("brushed-aluminium") && saved.contains("scrollback=50000"));
+    let mut send = |cmd: &str| writeln!(app.0.stdin.as_mut().unwrap(), "{cmd}").unwrap();
+    send(r"printf '\033[2J\033[H\033]8;;https://example.org\007link\033]8;;\007\n'");
+    marker("explicit link");
+    send("@probe:hover");
+    marker("link checked");
+    send("seq 50050 && echo END_FULL");
+    marker("pty END_FULL");
+    send("@probe:full");
+    marker("full history");
+    report["rss_history_50000_kib"] = json!(Sample::read(pid).rss);
+    save("[shell]\nscrollback=0");
+    marker("reload 0");
+    send("seq 50050 && echo END_ZERO");
+    marker("pty END_ZERO");
+    send("@probe:zero");
+    marker("no history");
+    report["rss_after_disable_kib"] = json!(Sample::read(pid).rss);
+    if std::env::var_os("VT_TEST_SHELLS").is_some() {
+        assert!(command("git")
+            .args(["init", "--quiet", "-b", "e2e", "fixture"])
+            .status()
+            .unwrap()
+            .success());
+        fs::write(root.join("fixture/new.txt"), "test").unwrap();
+        for (id, shell) in (4..).zip(["bash", "zsh", "fish", "nu"]) {
+            save(&format!(
+                "[shell]\ngit_status=true\ncommand='{shell}'\nscrollback={id}"
+            ));
+            marker(&format!("reload {id}"));
+            let start = Instant::now();
+            send("@probe:shell");
+            marker(&format!("directory {id}"));
+            report["directory_ms"][shell] = json!(start.elapsed().as_secs_f64() * 1000.);
+            if id == 4 {
+                send("cd fixture");
+                marker("repo 4 git e2e  ~0 ?1 ↑0 stash 0");
+                send("cd ..");
+                wait_for("cleared Git status", || {
+                    let text = fs::read_to_string(&log).unwrap();
+                    text.split_once("repo 4 git e2e")
+                        .is_some_and(|(_, after)| after.lines().any(|s| s == "repo 4 "))
+                });
+            } else {
+                send("echo SHELL_OK");
+            }
+            marker(&format!("completed {id}"));
+            if id == 4 {
+                send("@probe:type");
+                marker("caret aligned 25");
+                send("@probe:letter");
+                marker("caret aligned 26");
+                sleep(Duration::from_millis(350));
+                send("@probe:capture dock");
+                marker("shown dock");
+                capture("dock.png", false);
+                send("@probe:backspace");
+                sleep(Duration::from_millis(105));
+                send("@probe:capture shatter");
+                marker("shown shatter");
+                capture("shatter.png", false);
+                sleep(Duration::from_millis(800));
+                send("@probe:word");
+                marker("caret aligned 19");
+                sleep(Duration::from_millis(300));
+                send("@probe:capture word");
+                marker("shown word");
+                capture("word.png", false);
+                send("@probe:clear-line");
+                send("seq 1 40");
+                sleep(Duration::from_millis(350));
+                send("@probe:up");
+                sleep(Duration::from_millis(300));
+                send("@probe:capture scrolled");
+                marker("shown scrolled");
+                capture("scrolled.png", false);
+                send("@probe:down");
+            }
+            send("exit");
+            marker(&format!("closed {id}"));
+        }
+        save("[shell]\ncommand='bash'\nscrollback=800");
+        marker("reload 800");
+        for (id, action, cmd) in [
+            (8, "shell", "echo VulkanTerm"),
+            (9, "right", "false"),
+            (10, "below", "sleep 1.1"),
+        ] {
+            send(&format!("@probe:{action}"));
+            marker(&format!("directory {id}"));
+            send(cmd);
+            marker(&format!("completed {id}"));
+        }
+        sleep(Duration::from_millis(320));
+        send("@probe:capture panes");
+        marker("shown panes");
+        capture("panes.png", false);
+        for id in (8..=10).rev() {
+            send("exit");
+            marker(&format!("closed {id}"));
+        }
+    }
+    send("@probe:settings");
+    marker("settings open");
+    send("@probe:capture preferences");
+    marker("shown preferences");
+    capture("preferences.png", false);
+    send("@probe:toggle-erase");
+    wait_for("persistent erase setting", || {
+        fs::read_to_string(root.join("vulkanterm/config.toml"))
+            .unwrap()
+            .contains("delete_mode = \"off\"")
+    });
+    save("[shell]\nscrollback=42\n[window]\nclose_on_exit=false\nconfirm_close='always'\n[motion]\ncursor_motion='ease'\nduration=100");
+    marker("reload 42");
+    send("@probe:capture before-motion");
+    marker("shown before-motion");
+    let start = Instant::now();
+    send("printf END_MOTION");
+    marker("pty END_MOTION");
+    report["command_to_submission_ms"] = json!(start.elapsed().as_secs_f64() * 1000.);
+    marker("cursor animating");
+    sleep(Duration::from_millis(400));
+    let settled = callbacks(&log).len();
+    sleep(Duration::from_millis(300));
+    assert_eq!(callbacks(&log).len(), settled);
+    send("exit");
+    marker("held 0");
+    assert!(app.0.try_wait().unwrap().is_none());
+    writeln!(app.0.stdin.as_mut().unwrap(), "@probe:close").unwrap();
+    wait_for("shell exit", || app.0.try_wait().unwrap().is_some());
+    assert!(app.0.wait().unwrap().success());
+    println!("{report:#}");
+    fs::write(out.join("metrics.json"), format!("{report:#}\n")).unwrap();
+}

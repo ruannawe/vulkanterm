@@ -1,0 +1,34 @@
+{ pkgs ? import <nixpkgs> {} }:
+
+let
+  runtimeLibs = with pkgs; [
+    wayland
+    vulkan-loader
+    libxkbcommon
+  ];
+in
+pkgs.mkShell {
+  nativeBuildInputs = with pkgs; [
+    rustc
+    cargo
+    rustfmt
+    clippy
+    pkg-config
+    glslang
+    weston
+    ffmpeg
+    bashInteractive
+    zsh
+    fish
+    nushell
+  ];
+
+  buildInputs = runtimeLibs ++ (with pkgs; [
+    vulkan-headers
+  ]);
+
+  shellHook = ''
+    export LD_LIBRARY_PATH="${pkgs.lib.makeLibraryPath runtimeLibs}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    export RUST_LOG="''${RUST_LOG:-debug}"
+  '';
+}

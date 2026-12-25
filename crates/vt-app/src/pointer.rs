@@ -1,0 +1,578 @@
+use crate::AppState;
+use smithay_client_toolkit::{
+    delegate_pointer, delegate_shm,
+    seat::pointer::{
+        AxisScroll, CursorIcon, PointerEvent, PointerEventKind, PointerHandler, BTN_LEFT,
+    },
+    shell::WaylandSurface,
+    shm::{Shm, ShmHandler},
+};
+use wayland_client::{protocol::wl_pointer::WlPointer, Connection, QueueHandle};
+
+type Position = (u16, u16);
+
+#[derive(Default)]
+pub struct Selection {
+    anchor: Option<Position>,
+    keyboard: bool,
+    range: Option<(Position, Position)>,
+}
+
+impl Selection {
+    pub fn move_end(
+        &mut self,
+        s: &vt_shell::Screen,
+        key: smithay_client_toolkit::seat::keyboard::Keysym,
+    ) {
+        use smithay_client_toolkit::seat::keyboard::Keysym;
+        let (rows, cols) = s.size();
+        let (r, c) = s.cursor_position();
+        let a = self
+            .anchor
+            .or_else(|| self.range.map(|r| r.0))
+            .unwrap_or((r, c.min(cols - 1)));
+        let mut pos = self
+            .range
+            .map_or(a, |(lo, hi)| if a == lo { hi } else { lo });
+        match key {
+            Keysym::Left => pos.1 = pos.1.saturating_sub(1),
+            Keysym::Right => pos.1 = (pos.1 + 1).min(cols - 1),
+            Keysym::Up => pos.0 = pos.0.saturating_sub(1),
+            _ => pos.0 = (pos.0 + 1).min(rows - 1),
+        }
+        self.keyboard = true;
+        self.anchor = Some(a);
+        self.extend(pos);
+    }
+    pub fn shift(&mut self, before: usize, screen: &vt_shell::Screen) {
+        let delta = before.wrapping_sub(screen.viewport_index()) as isize;
+        let adjust = |(r, c): Position| {
+            let row = (r as usize).checked_add_signed(delta)?;
+            (row < screen.size().0 as usize).then_some((row as u16, c))
+        };
+        self.anchor = self.anchor.and_then(adjust);
+        self.range = self.range.and_then(|(a, b)| Some((adjust(a)?, adjust(b)?)));
+    }
+    pub fn resize(
+        &mut self,
+        session: &mut vt_shell::Session,
+        rows: u16,
+        cols: u16,
+    ) -> std::io::Result<()> {
+        let mut marks = [
+            self.range.map(|r| r.0),
+            self.range.map(|r| r.1),
+            self.anchor,
+        ];
+        session.resize_marked(rows, cols, &mut marks)?;
+        self.range = marks[0].zip(marks[1]);
+        self.anchor = marks[2];
+        Ok(())
+    }
+    pub fn contains(&self, pos: Position) -> bool {
+        self.range.is_some_and(|(a, b)| a <= pos && pos <= b)
+    }
+
+    pub fn text(&self, screen: &vt_shell::Screen) -> Option<String> {
+        let ((r, c), (end, last)) = self.range?;
+        let width = if screen.cell(end, last)?.is_wide() {
+            2
+        } else {
+            1
+        };
+        Some(screen.contents_between(r, c, end, (last + width).min(screen.size().1)))
+    }
+
+    fn extend(&mut self, pos: Position) -> bool {
+        let Some(a) = self.anchor else { return false };
+        let next = Some((a.min(pos), a.max(pos)));
+        if self.range == next {
+            return false;
+        }
+        self.range = next;
+        true
+    }
+}
+
+#[derive(Default)]
+pub struct Wheel(f64);
+impl Wheel {
+    fn rows(&mut self, axis: AxisScroll, row_height: f64) -> isize {
+        if axis.discrete != 0 {
+            self.0 = 0.0;
+            return -(axis.discrete as isize) * 3;
+        }
+        self.0 -= axis.absolute / row_height;
+        let rows = self.0.trunc() as isize;
+        self.0 = if axis.stop { 0.0 } else { self.0.fract() };
+        rows
+    }
+}
+
+impl AppState {
+    pub fn invalidate_grid(&mut self) {
+        self.batch = None;
+        self.dirty = true;
+    }
+
+    pub fn clear_selection(&mut self) {
+        if self.active.selection.range.is_some() {
+            self.invalidate_grid();
+        }
+        self.active.selection = Selection::default();
+    }
+
+    pub fn scroll_history(&mut self, delta: isize) {
+        let Some(session) = &mut self.active.session else {
+            return;
+        };
+        let before = session.screen().scrollback();
+        let top = session.screen().viewport_index();
+        session.scroll(delta);
+        if before != session.screen().scrollback() {
+            self.active.selection.shift(top, session.screen());
+            self.invalidate_grid();
+        }
+    }
+
+    pub fn pointer_event(&mut self, position: (f64, f64), kind: &PointerEventKind) {
+        if self.ws.confirm || self.ws.rename.is_some() || self.picker.is_some() {
+            return;
+        }
+        use PointerEventKind::*;
+        if self.hover.take().is_some() {
+            self.invalidate_grid();
+        }
+        let (x, y) = (position.0 as i32, position.1 as i32);
+        if self.settings.is_some() {
+            if matches!(
+                kind,
+                Press {
+                    button: BTN_LEFT,
+                    ..
+                }
+            ) {
+                self.settings_click(x, y);
+            }
+            return;
+        }
+        if self.active.overlay.mode != vt_ui::OverlayMode::None {
+            if matches!(
+                kind,
+                Press {
+                    button: BTN_LEFT,
+                    ..
+                }
+            ) {
+                self.click_overlay(x, y);
+            }
+            return;
+        }
+        if let Press {
+            button: BTN_LEFT,
+            serial,
+            ..
+        } = kind
+        {
+            if !self.frame.maximized {
+                use wayland_protocols::xdg::shell::client::xdg_toplevel::ResizeEdge::*;
+                let dx = self.logical_width as i32 - x;
+                let dy = self.logical_height as i32 - y;
+                let edge = match (x < 4, dx <= 4, y < 4, dy <= 4) {
+                    (true, _, true, _) => TopLeft,
+                    (true, _, _, true) => BottomLeft,
+                    (_, true, true, _) => TopRight,
+                    (_, true, _, true) => BottomRight,
+                    (true, _, _, _) => Left,
+                    (_, true, _, _) => Right,
+                    (_, _, true, _) => Top,
+                    (_, _, _, true) => Bottom,
+                    _ => None,
+                };
+                if edge != None {
+                    if let Some((seat, _)) = &self.pointer {
+                        self.window.resize(seat, *serial, edge);
+                    }
+                    return;
+                }
+            }
+        }
+        let grid = self.grid();
+        let mut pos = grid.hit(position);
+        if self.ws.dragging() {
+            let end = matches!(kind, Release { .. } | Leave { .. });
+            self.ws.drag(grid.area(), pos, end);
+            self.invalidate_grid();
+            return;
+        }
+        if position.1 < self.header_height() as f64 {
+            if let Press {
+                button: BTN_LEFT,
+                serial,
+                ..
+            } = kind
+            {
+                self.click_header(x, *serial);
+            }
+            return;
+        }
+        if position.1 >= self.logical_height as f64 - crate::grid::FOOTER as f64
+            && !matches!(kind, Release { .. } | Leave { .. })
+        {
+            return;
+        }
+        let Some((id, area)) =
+            self.ws.layout(grid.area()).into_iter().find(|(_, a)| {
+                pos.1 >= a.x && pos.1 < a.x + a.w && pos.0 >= a.y && pos.0 < a.y + a.h
+            })
+        else {
+            if matches!(
+                kind,
+                Press {
+                    button: BTN_LEFT,
+                    ..
+                }
+            ) {
+                self.ws.start_drag(pos);
+            }
+            return;
+        };
+        if id != self.ws.id() {
+            if matches!(kind, Press { .. }) {
+                self.focus_pane(id)
+            } else {
+                return;
+            }
+        }
+        pos.0 -= area.y;
+        pos.1 -= area.x;
+        let Some(session) = &self.active.session else {
+            return;
+        };
+        let screen = session.screen();
+        let view = grid.view(area, session, self.window_pixels());
+        let area = view.area;
+        let py = (position.1 * grid.scale as f64) as i32;
+        if py >= view.bounds[3] - (crate::grid::FOOTER as f32 * grid.scale) as i32
+            && !matches!(kind, Release { .. } | Leave { .. })
+        {
+            return;
+        }
+        if view.dock.is_some()
+            && screen.scrollback() > 0
+            && py >= view.rule
+            && matches!(
+                kind,
+                Press {
+                    button: BTN_LEFT,
+                    ..
+                }
+            )
+        {
+            self.scroll_history(isize::MIN);
+            return;
+        }
+        pos.0 = view.hit(py);
+        pos.1 = (((position.0 * grid.scale as f64) as i32 - view.left).div_euclid(view.cell)
+            + view.shift(screen, pos.0))
+        .clamp(0, area.w as i32 - 1) as u16;
+        if screen.size() != (area.h, area.w) {
+            return;
+        }
+        if screen
+            .cell(pos.0, pos.1)
+            .is_some_and(|c| c.is_wide_continuation())
+        {
+            pos.1 = pos.1.saturating_sub(1);
+        }
+        if self.mods.ctrl
+            && screen.mouse_protocol_mode() == vt_shell::MouseProtocolMode::None
+            && matches!(
+                kind,
+                Motion { .. }
+                    | Press {
+                        button: BTN_LEFT,
+                        ..
+                    }
+            )
+        {
+            if let Some(link) = crate::links::Link::at(screen, id, pos) {
+                if matches!(kind, Press { .. }) {
+                    link.open()
+                }
+                self.hover = Some(link);
+                self.invalidate_grid();
+                return;
+            }
+        }
+        use vt_shell::{MouseProtocolEncoding as E, MouseProtocolMode as M};
+        let mode = screen.mouse_protocol_mode();
+        if !self.mods.shift && mode != M::None {
+            let (button, release) = match kind {
+                Press { button, .. } => {
+                    let b = match *button {
+                        BTN_LEFT => 0,
+                        0x112 => 1,
+                        0x111 => 2,
+                        _ => return,
+                    };
+                    self.mouse_button = Some(b);
+                    (b, false)
+                }
+                Release { .. } => {
+                    let Some(b) = self.mouse_button.take() else {
+                        return;
+                    };
+                    if mode == M::Press {
+                        return;
+                    }
+                    (b, true)
+                }
+                Motion { .. }
+                    if mode == M::AnyMotion
+                        || (mode == M::ButtonMotion && self.mouse_button.is_some()) =>
+                {
+                    (32 + self.mouse_button.unwrap_or(3), false)
+                }
+                Axis { vertical, .. } if vertical.absolute != 0.0 || vertical.discrete != 0 => (
+                    if vertical.absolute < 0.0 || vertical.discrete < 0 {
+                        64
+                    } else {
+                        65
+                    },
+                    false,
+                ),
+                _ => return,
+            };
+            let flags = u8::from(self.mods.ctrl) * 16 + u8::from(self.mods.alt) * 8;
+            let (x, y) = if screen.pixel_mouse() {
+                grid.relative_pixels(area, position)
+            } else {
+                (pos.1 + 1, pos.0 + 1)
+            };
+            let bytes = match screen.mouse_protocol_encoding() {
+                enc if enc == E::Sgr || screen.pixel_mouse() => format!(
+                    "\x1b[<{};{x};{y}{}",
+                    button + flags,
+                    if release { 'm' } else { 'M' }
+                )
+                .into_bytes(),
+                _ if x <= 223 && y <= 223 => vec![
+                    27,
+                    91,
+                    77,
+                    32 + flags + if release { 3 } else { button },
+                    32 + x as u8,
+                    32 + y as u8,
+                ],
+                _ => return,
+            };
+            let _ = self.active.session.as_mut().unwrap().send(&bytes);
+            return;
+        }
+        match kind {
+            Press {
+                button: BTN_LEFT,
+                time,
+                ..
+            } => {
+                if self.mods.shift {
+                    if let Some((a, _)) = self.active.selection.range {
+                        self.active.selection.keyboard = false;
+                        self.active.selection.anchor = Some(a);
+                        self.active.selection.extend(pos);
+                        self.invalidate_grid();
+                        return;
+                    }
+                }
+                let n = match self.clicks {
+                    Some((last, p, n)) if p == pos && time.wrapping_sub(last) < 400 => n % 3 + 1,
+                    _ => 1,
+                };
+                self.clicks = Some((*time, pos, n));
+                if n > 1 {
+                    let (r, c) = pos;
+                    let (mut a, mut b) = (0, area.w - 1);
+                    if n == 2 {
+                        let blank = |i| {
+                            screen.cell(r, i).is_none_or(|v| {
+                                v.contents().trim().is_empty() && !v.is_wide_continuation()
+                            })
+                        };
+                        a = c;
+                        b = c;
+                        while a > 0 && blank(a - 1) == blank(c) {
+                            a -= 1
+                        }
+                        while b + 1 < area.w && blank(b + 1) == blank(c) {
+                            b += 1
+                        }
+                    }
+                    self.active.selection = Selection {
+                        anchor: None,
+                        keyboard: false,
+                        range: Some(((r, a), (r, b))),
+                    };
+                    self.invalidate_grid();
+                    return;
+                }
+                self.clear_selection();
+                self.active.selection.anchor = Some(pos);
+            }
+            Motion { .. }
+            | Release {
+                button: BTN_LEFT, ..
+            } if !self.active.selection.keyboard && self.active.selection.anchor.is_some() => {
+                if (self.active.selection.anchor != Some(pos)
+                    || self.active.selection.range.is_some())
+                    && self.active.selection.extend(pos)
+                {
+                    self.invalidate_grid();
+                }
+                if matches!(kind, Release { .. }) {
+                    self.active.selection.anchor = None;
+                }
+            }
+            Axis { vertical, .. } => {
+                let delta = self.wheel.rows(*vertical, grid.logical_row_height());
+                if delta != 0 {
+                    let before = screen.scrollback();
+                    self.scroll_history(delta);
+                    if self.motion.smooth_scrolling
+                        && self.motion.enabled()
+                        && self.active.session.as_ref().unwrap().screen().scrollback() != before
+                    {
+                        self.scroll_slide.start(
+                            -delta.signum() as i32 * (view.pitch / 2).min((6. * grid.scale) as i32),
+                        );
+                    }
+                }
+            }
+            Leave { .. } => {
+                self.active.selection.anchor = None;
+                self.wheel = Wheel::default();
+            }
+            _ => {}
+        }
+    }
+}
+
+impl PointerHandler for AppState {
+    fn pointer_frame(
+        &mut self,
+        conn: &Connection,
+        _: &QueueHandle<Self>,
+        _: &WlPointer,
+        events: &[PointerEvent],
+    ) {
+        for event in events {
+            if &event.surface != self.window.wl_surface() {
+                continue;
+            }
+            if matches!(
+                event.kind,
+                PointerEventKind::Enter { .. }
+                    | PointerEventKind::Motion { .. }
+                    | PointerEventKind::Leave { .. }
+            ) {
+                if matches!(event.kind, PointerEventKind::Enter { .. }) {
+                    self.pointer_icon = None;
+                }
+                let header = event.position.1 < self.header_height() as f64
+                    && !matches!(event.kind, PointerEventKind::Leave { .. });
+                let hover = if header {
+                    self.header_button(event.position.0 as i32)
+                } else {
+                    None
+                };
+                let changed = self.header_hover != hover;
+                if changed {
+                    self.header_hover = hover;
+                    self.invalidate_grid();
+                }
+                let icon = if hover.is_some() {
+                    CursorIcon::Pointer
+                } else if header {
+                    CursorIcon::Default
+                } else {
+                    CursorIcon::Text
+                };
+                if !matches!(event.kind, PointerEventKind::Leave { .. })
+                    && self.pointer_icon != Some(icon)
+                {
+                    self.pointer_icon = Some(icon);
+                    if let Some((_, pointer)) = &mut self.pointer {
+                        let _ = pointer.set_cursor(conn, icon);
+                    }
+                }
+            }
+            self.pointer_event(event.position, &event.kind);
+        }
+    }
+}
+impl ShmHandler for AppState {
+    fn shm_state(&mut self) -> &mut Shm {
+        &mut self.shm
+    }
+}
+delegate_pointer!(AppState);
+delegate_shm!(AppState);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn selection_tracks_scrolling() {
+        let mut p = vt100::Parser::new(3, 10, 20);
+        p.process(b"a\r\nb\r\nc");
+        let mut sel = Selection {
+            anchor: None,
+            keyboard: false,
+            range: Some(((1, 0), (1, 0))),
+        };
+        let top = p.screen().viewport_index();
+        p.process(b"\r\nd");
+        sel.shift(top, p.screen());
+        assert_eq!(sel.text(p.screen()).as_deref(), Some("b"));
+        let top = p.screen().viewport_index();
+        p.screen_mut().set_scrollback(1);
+        sel.shift(top, p.screen());
+        assert!(sel.contains((1, 0)));
+    }
+    #[test]
+    fn reverse_drag_preserves_wrapping_and_wide_characters() {
+        let mut parser = vt100::Parser::new(4, 5, 0);
+        parser.process("abcdeFG\r\n界!".as_bytes());
+        let mut selection = Selection {
+            anchor: Some((2, 0)),
+            keyboard: false,
+            range: None,
+        };
+        assert!(selection.extend((0, 2)));
+        assert_eq!(selection.text(parser.screen()).unwrap(), "cdeFG\n界");
+        assert!(selection.contains((1, 4)));
+        assert!(!selection.contains((2, 2)));
+        assert!(!selection.extend((0, 2)));
+    }
+    #[test]
+    fn touchpad_combines_fractional_steps() {
+        let mut wheel = Wheel::default();
+        let step = AxisScroll {
+            absolute: -8.0,
+            ..Default::default()
+        };
+        assert_eq!(wheel.rows(step, 16.0), 0);
+        assert_eq!(wheel.rows(step, 16.0), 1);
+        assert_eq!(
+            wheel.rows(
+                AxisScroll {
+                    discrete: 1,
+                    absolute: 10.0,
+                    stop: false
+                },
+                16.0
+            ),
+            -3
+        );
+    }
+}

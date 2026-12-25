@@ -1,0 +1,12 @@
+function __vt_start --on-event fish_preexec
+    printf '\033]133;C\007'
+end
+function __vt_finish --on-event fish_postexec
+    printf '\033]133;D;%d\007' $status
+end
+function __vt_prompt --on-event fish_prompt
+    if not string match -rq '[[:cntrl:]]' -- "$PWD"
+        printf '\033]7;file://%s\007' "$PWD"
+    end
+    printf '\033]133;A\007'
+end

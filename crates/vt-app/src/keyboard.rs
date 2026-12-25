@@ -1,0 +1,336 @@
+use crate::AppState;
+use smithay_client_toolkit::{
+    delegate_keyboard, delegate_seat,
+    seat::{
+        keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers},
+        Capability, SeatHandler, SeatState,
+    },
+};
+use wayland_client::{
+    protocol::{wl_keyboard::WlKeyboard, wl_seat::WlSeat, wl_surface::WlSurface},
+    Connection, Proxy, QueueHandle,
+};
+
+fn encode(key: Keysym, text: Option<&str>, mods: Modifiers, application: bool) -> Vec<u8> {
+    let cursor = match key {
+        Keysym::Up => "A",
+        Keysym::Down => "B",
+        Keysym::Right => "C",
+        Keysym::Left => "D",
+        Keysym::Home => "H",
+        Keysym::End => "F",
+        _ => "",
+    };
+    if !cursor.is_empty() {
+        let modifier = 1 + u8::from(mods.shift) + 2 * u8::from(mods.alt) + 4 * u8::from(mods.ctrl);
+        return if modifier != 1 {
+            format!("\x1b[1;{modifier}{cursor}")
+        } else if application {
+            format!("\x1bO{cursor}")
+        } else {
+            format!("\x1b[{cursor}")
+        }
+        .into_bytes();
+    }
+    let seq = match key {
+        Keysym::Return | Keysym::KP_Enter => "\r",
+        Keysym::Tab => "\t",
+        Keysym::ISO_Left_Tab => "\x1b[Z",
+        Keysym::Escape => "\x1b",
+        Keysym::BackSpace => "\x7f",
+        Keysym::Insert => "\x1b[2~",
+        Keysym::Delete => "\x1b[3~",
+        Keysym::Page_Up => "\x1b[5~",
+        Keysym::Page_Down => "\x1b[6~",
+        Keysym::F1 => "\x1bOP",
+        Keysym::F2 => "\x1bOQ",
+        Keysym::F3 => "\x1bOR",
+        Keysym::F4 => "\x1bOS",
+        Keysym::F5 => "\x1b[15~",
+        Keysym::F6 => "\x1b[17~",
+        Keysym::F7 => "\x1b[18~",
+        Keysym::F8 => "\x1b[19~",
+        Keysym::F9 => "\x1b[20~",
+        Keysym::F10 => "\x1b[21~",
+        Keysym::F11 => "\x1b[23~",
+        Keysym::F12 => "\x1b[24~",
+        _ => text.unwrap_or_default(),
+    };
+    let mut bytes = seq.as_bytes().to_vec();
+    if mods.ctrl {
+        match key.raw() {
+            32 | 64..=95 | 97..=122 => bytes = vec![key.raw() as u8 & 31],
+            _ => {}
+        }
+    }
+    if mods.alt && !bytes.is_empty() {
+        bytes.insert(0, 27);
+    }
+    bytes
+}
+
+impl AppState {
+    pub fn send_input(&mut self, bytes: &[u8]) {
+        if self.active.exited || bytes.is_empty() {
+            return;
+        }
+        self.clear_selection();
+        self.scroll_history(isize::MIN);
+        if let Some(session) = &mut self.active.session {
+            if self.motion.enabled() {
+                self.effects.expect(session.screen(), bytes);
+            }
+            if let Err(err) = session.send(bytes) {
+                tracing::warn!("PTY input: {err}");
+            } else {
+                self.cursor.input(bytes);
+            }
+        }
+    }
+
+    pub fn key(&mut self, event: KeyEvent) {
+        if self.settings_key(event.keysym)
+            || self.theme_key(event.keysym)
+            || self.workspace_key(event.keysym, event.utf8.as_deref())
+            || self.overlay_key(&event)
+        {
+            return;
+        }
+        if self.mods.shift && matches!(event.keysym, Keysym::Home | Keysym::End) {
+            self.scroll_history(if event.keysym == Keysym::Home {
+                isize::MAX
+            } else {
+                isize::MIN
+            });
+            return;
+        }
+        // Clipboard shortcuts are handled only on press, never on key repeat.
+        if self.mods.ctrl
+            && self.mods.shift
+            && matches!(event.keysym, Keysym::C | Keysym::c | Keysym::V | Keysym::v)
+        {
+            return;
+        }
+        let Some(session) = self.active.session.as_mut() else {
+            return;
+        };
+        if self.mods.ctrl && self.mods.shift && matches!(event.keysym, Keysym::Up | Keysym::Down) {
+            session.jump_prompt(event.keysym == Keysym::Up);
+            self.clear_selection();
+            self.invalidate_grid();
+            return;
+        }
+        if self.mods.shift
+            && matches!(
+                event.keysym,
+                Keysym::Left | Keysym::Right | Keysym::Up | Keysym::Down
+            )
+            && !session.screen().alternate_screen()
+        {
+            self.active
+                .selection
+                .move_end(session.screen(), event.keysym);
+            self.invalidate_grid();
+            return;
+        }
+        if self.mods.shift && matches!(event.keysym, Keysym::Page_Up | Keysym::Page_Down) {
+            let rows = isize::try_from(session.screen().size().0).unwrap();
+            self.scroll_history(if event.keysym == Keysym::Page_Up {
+                rows
+            } else {
+                -rows
+            });
+
+            return;
+        }
+        let bytes = encode(
+            event.keysym,
+            event.utf8.as_deref(),
+            self.mods,
+            session.screen().application_cursor(),
+        );
+        self.send_input(&bytes);
+    }
+}
+
+impl SeatHandler for AppState {
+    fn seat_state(&mut self) -> &mut SeatState {
+        &mut self.seat_state
+    }
+    fn new_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: WlSeat) {}
+    fn new_capability(
+        &mut self,
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+        seat: WlSeat,
+        cap: Capability,
+    ) {
+        if cap == Capability::Pointer && self.pointer.is_none() {
+            let surface = self.compositor_state.create_surface(qh);
+            match self.seat_state.get_pointer_with_theme(
+                qh,
+                &seat,
+                self.shm.wl_shm(),
+                surface,
+                Default::default(),
+            ) {
+                Ok(p) => self.pointer = Some((seat.clone(), p)),
+                Err(err) => tracing::warn!("pointer unavailable: {err}"),
+            }
+        }
+        if cap == Capability::Keyboard && self.keyboard.is_none() {
+            if let Some(manager) = &self.clipboard.manager {
+                self.clipboard.device = Some(manager.get_data_device(qh, &seat));
+            }
+            match self.seat_state.get_keyboard_with_repeat(
+                qh,
+                &seat,
+                None,
+                self.handle.clone(),
+                Box::new(|state, _, event| {
+                    let shortcut = state.mods.ctrl
+                        && (state.mods.shift
+                            || matches!(event.keysym, Keysym::Page_Up | Keysym::Page_Down));
+                    if !state.ws.confirm && !shortcut {
+                        state.key(event)
+                    }
+                }),
+            ) {
+                Ok(keyboard) => self.keyboard = Some((seat, keyboard)),
+                Err(err) => tracing::error!("keyboard unavailable: {err}"),
+            }
+        }
+    }
+    fn remove_capability(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        seat: WlSeat,
+        cap: Capability,
+    ) {
+        if cap == Capability::Pointer && self.pointer.as_ref().is_some_and(|(s, _)| s == &seat) {
+            self.pointer = None;
+            self.clear_selection();
+        }
+        if cap == Capability::Keyboard && self.keyboard.as_ref().is_some_and(|(s, _)| s == &seat) {
+            self.clipboard.device = None;
+            let (_, kb) = self.keyboard.take().unwrap();
+            if kb.version() >= 3 {
+                kb.release();
+            }
+            self.mods = Modifiers::default();
+        }
+    }
+    fn remove_seat(&mut self, c: &Connection, q: &QueueHandle<Self>, s: WlSeat) {
+        self.remove_capability(c, q, s.clone(), Capability::Pointer);
+        self.remove_capability(c, q, s, Capability::Keyboard);
+    }
+}
+impl KeyboardHandler for AppState {
+    fn enter(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &WlKeyboard,
+        _: &WlSurface,
+        _serial: u32,
+        _: &[u32],
+        _: &[Keysym],
+    ) {
+        self.cursor.focused = true;
+        #[cfg(feature = "e2e")]
+        if let Some(probe) = &mut self.probe {
+            probe.enter_serial = Some(_serial);
+        }
+    }
+    fn leave(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &WlKeyboard,
+        _: &WlSurface,
+        _: u32,
+    ) {
+        self.cursor.focused = false;
+        if self.cursor.running() {
+            self.invalidate_grid();
+        }
+        self.cursor.reset();
+        self.mods = Modifiers::default();
+    }
+    fn press_key(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &WlKeyboard,
+        serial: u32,
+        event: KeyEvent,
+    ) {
+        if self.mods.ctrl
+            && self.mods.shift
+            && self.picker.is_none()
+            && !self.ws.confirm
+            && self.ws.rename.is_none()
+        {
+            match event.keysym {
+                Keysym::C | Keysym::c => return self.copy_selection(serial),
+                Keysym::V | Keysym::v => return self.request_paste(),
+                _ => {}
+            }
+        }
+        self.key(event);
+    }
+    fn release_key(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &WlKeyboard,
+        _: u32,
+        _: KeyEvent,
+    ) {
+    }
+    fn update_modifiers(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &WlKeyboard,
+        _: u32,
+        mods: Modifiers,
+        _: u32,
+    ) {
+        if !mods.ctrl && self.hover.take().is_some() {
+            self.invalidate_grid();
+        }
+        self.mods = mods;
+    }
+}
+delegate_seat!(AppState);
+delegate_keyboard!(AppState);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn encodes_terminal_keys() {
+        let plain = Modifiers::default();
+        assert_eq!(
+            encode(
+                Keysym::c,
+                Some("c"),
+                Modifiers {
+                    ctrl: true,
+                    ..plain
+                },
+                false
+            ),
+            [3]
+        );
+        assert_eq!(encode(Keysym::Up, None, plain, true), b"\x1bOA");
+        assert_eq!(encode(Keysym::Left, None, plain, false), b"\x1b[D");
+        assert_eq!(encode(Keysym::Return, None, plain, false), b"\r");
+        assert_eq!(
+            encode(Keysym::eacute, Some("é"), plain, false),
+            "é".as_bytes()
+        );
+    }
+}

@@ -1,0 +1,498 @@
+//! PTY session, VT screen and shell integration.
+mod integration;
+
+/// High-level semantic events extracted from the PTY stream (Phase 2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OscEvent {
+    /// OSC 133 prompt start (`A`).
+    PromptStart,
+    /// OSC 133 command start (`B`).
+    CommandStart,
+    /// OSC 133 command execution start (`C`).
+    CommandExecuted,
+    /// OSC 133 command finished (`D`) with optional exit code.
+    CommandFinished { exit_code: Option<i32> },
+    /// OSC 9 / OSC 777 desktop notification.
+    Notification { title: Option<String>, body: String },
+}
+
+use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
+use std::{
+    io::{self, Read, Write},
+    sync::{
+        mpsc::{self, TrySendError},
+        Arc, Mutex,
+    },
+    thread,
+};
+pub use vt100::{Color, MouseProtocolEncoding, MouseProtocolMode, Screen};
+#[derive(Default)]
+struct Hooks {
+    title: Option<String>,
+    replies: Vec<u8>,
+    status: Status,
+    started: Option<std::time::Instant>,
+}
+#[derive(Default, Debug)]
+pub struct Status {
+    pub directory: String,
+    pub command: String,
+    pub prompts: u64,
+    pub editing: bool,
+    pub completed: usize,
+    pub progress: Option<u8>,
+    pub notice: String,
+    pub title: String,
+}
+impl vt100::Callbacks for Hooks {
+    fn audible_bell(&mut self, _: &mut Screen) {
+        self.status.notice = "BEL".into();
+    }
+    fn unhandled_osc(&mut self, screen: &mut Screen, params: &[&[u8]]) {
+        let clean = |s: &[u8]| {
+            String::from_utf8_lossy(s)
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(256)
+                .collect::<String>()
+        };
+        match params {
+            [b"7", path] => {
+                self.status.directory = clean(path).trim_start_matches("file://").to_owned()
+            }
+            [b"133", b"C", ..] => {
+                self.status.editing = false;
+                self.started.get_or_insert_with(std::time::Instant::now);
+                self.status.command = "Running".into();
+            }
+            [b"133", b"D", rest @ ..] => {
+                if self.started.is_some() {
+                    self.status.completed += 1;
+                }
+                let code = rest.first().map(|s| clean(s)).unwrap_or_default();
+                if let Some(t) = self.started {
+                    screen.finish_prompt(
+                        code == "0",
+                        t.elapsed().as_millis().min(u32::MAX as u128) as u32,
+                    );
+                }
+                let duration = self
+                    .started
+                    .take()
+                    .map(|t| format!(" {:.2}s", t.elapsed().as_secs_f32()))
+                    .unwrap_or_default();
+                self.status.command = format!("Exit {code}{duration}");
+            }
+            [b"133", b"A", ..] => {
+                self.status.editing = true;
+                self.status.prompts += 1;
+                screen.mark_prompt();
+                self.status.notice.clear();
+            }
+            [b"133", b"B", ..] => screen.mark_input(),
+            [b"9", b"4", b"0", ..] => self.status.progress = None,
+            [b"9", b"4", _, percent, ..] => {
+                self.status.progress = clean(percent).parse::<u8>().ok().filter(|&n| n <= 100)
+            }
+            [b"9", msg] | [b"777", b"notify", _, msg] => self.status.notice = clean(msg),
+            _ => {}
+        }
+    }
+    fn set_window_title(&mut self, _: &mut Screen, title: &[u8]) {
+        self.title = Some(
+            String::from_utf8_lossy(title)
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(200)
+                .collect(),
+        );
+    }
+    fn unhandled_csi(
+        &mut self,
+        s: &mut Screen,
+        i: Option<u8>,
+        j: Option<u8>,
+        params: &[&[u16]],
+        c: char,
+    ) {
+        // Fish uses primary device attributes as the end of its capability probe.
+        if i.is_none() && j.is_none() && c == 'c' && matches!(params, [] | [&[0]]) {
+            self.replies.extend(b"\x1b[?1;2c");
+            return;
+        }
+        if i.is_some() || j.is_some() || c != 'n' {
+            return;
+        }
+        match params {
+            [&[5]] => self.replies.extend(b"\x1b[0n"),
+            [&[6]] => {
+                let (r, col) = s.cursor_position();
+                self.replies
+                    .extend(format!("\x1b[{};{}R", r + 1, col.min(s.size().1 - 1) + 1).bytes());
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Keep large pastes off the Wayland thread. Coalesce writes while the shell is busy.
+struct Input {
+    pending: Arc<Mutex<Vec<u8>>>,
+    wake: mpsc::SyncSender<()>,
+}
+
+impl Input {
+    fn new(mut writer: Box<dyn Write + Send>) -> io::Result<Self> {
+        let pending = Arc::new(Mutex::new(Vec::<u8>::new()));
+        let queue = Arc::clone(&pending);
+        let (wake, rx) = mpsc::sync_channel(1);
+        thread::Builder::new()
+            .name("pty-write".into())
+            .spawn(move || {
+                let mut buffer = Vec::new();
+                while rx.recv().is_ok() {
+                    std::mem::swap(&mut buffer, &mut *queue.lock().unwrap());
+                    if writer.write_all(&buffer).is_err() {
+                        break;
+                    }
+                    buffer.clear();
+                    if buffer.capacity() > 65536 {
+                        buffer = Vec::new();
+                    }
+                }
+            })?;
+        Ok(Self { pending, wake })
+    }
+
+    fn send(&self, bytes: &[u8]) -> io::Result<()> {
+        let mut pending = self.pending.lock().unwrap();
+        if pending.len() + bytes.len() > 2 * 1024 * 1024 {
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "PTY input queue full",
+            ));
+        }
+        pending.extend_from_slice(bytes);
+        match self.wake.try_send(()) {
+            Ok(()) | Err(TrySendError::Full(())) => Ok(()),
+            Err(TrySendError::Disconnected(())) => Err(io::ErrorKind::BrokenPipe.into()),
+        }
+    }
+}
+
+pub enum PtyEvent {
+    Data(Vec<u8>),
+    Eof,
+}
+
+pub struct Session {
+    _hooks: Option<tempfile::TempDir>,
+    master: Box<dyn MasterPty + Send>,
+    input: Input,
+    child: Box<dyn Child + Send + Sync>,
+    parser: vt100::Parser<Hooks>,
+}
+
+fn size(rows: u16, cols: u16) -> PtySize {
+    PtySize {
+        rows: rows.max(1),
+        cols: cols.max(2),
+        ..Default::default()
+    }
+}
+
+impl Session {
+    pub fn spawn(
+        shell: &std::ffi::OsStr,
+        rows: u16,
+        cols: u16,
+        output: impl FnMut(PtyEvent) -> bool + Send + 'static,
+    ) -> io::Result<Self> {
+        Self::spawn_with_history(shell, rows, cols, 10000, output)
+    }
+    pub fn spawn_with_history(
+        shell: &std::ffi::OsStr,
+        rows: u16,
+        cols: u16,
+        history: usize,
+        output: impl FnMut(PtyEvent) -> bool + Send + 'static,
+    ) -> io::Result<Self> {
+        Self::spawn_in(
+            shell,
+            rows,
+            cols,
+            history,
+            &std::env::current_dir()?,
+            output,
+        )
+    }
+    pub fn cwd(&self) -> Option<std::path::PathBuf> {
+        let path = std::fs::read_link(format!("/proc/{}/cwd", self.child.process_id()?)).ok()?;
+        path.is_dir().then_some(path)
+    }
+    pub fn busy(&self) -> bool {
+        matches!((self.master.process_group_leader(),self.child.process_id()),(Some(p),Some(id)) if p>0 && p as u32!=id)
+    }
+    pub fn pid(&self) -> Option<u32> {
+        self.child.process_id()
+    }
+    pub fn spawn_in(
+        shell: &std::ffi::OsStr,
+        rows: u16,
+        cols: u16,
+        history: usize,
+        dir: &std::path::Path,
+        mut output: impl FnMut(PtyEvent) -> bool + Send + 'static,
+    ) -> io::Result<Self> {
+        let dimensions = size(rows, cols);
+        let pair = native_pty_system()
+            .openpty(dimensions)
+            .map_err(io::Error::other)?;
+        let mut cmd = CommandBuilder::new(shell);
+        cmd.cwd(dir);
+        let hooks = integration::prepare(shell, &mut cmd)?;
+
+        cmd.env("TERM", "xterm-256color");
+        cmd.env("COLORTERM", "truecolor");
+        cmd.env_remove("COLUMNS");
+        cmd.env_remove("LINES");
+        let mut reader = pair.master.try_clone_reader().map_err(io::Error::other)?;
+        let input = Input::new(pair.master.take_writer().map_err(io::Error::other)?)?;
+        let child = pair.slave.spawn_command(cmd).map_err(io::Error::other)?;
+        drop(pair.slave);
+        let session = Self {
+            _hooks: hooks,
+            master: pair.master,
+            input,
+            child,
+            parser: vt100::Parser::new_with_callbacks(
+                dimensions.rows,
+                dimensions.cols,
+                history.min(50000),
+                Hooks::default(),
+            ),
+        };
+        thread::Builder::new()
+            .name("pty-read".into())
+            .spawn(move || {
+                let mut buf = [0u8; 16384];
+                loop {
+                    match reader.read(&mut buf) {
+                        Ok(0) => break,
+                        Ok(n) => {
+                            if !output(PtyEvent::Data(buf[..n].to_vec())) {
+                                return;
+                            }
+                        }
+                        Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                        Err(_) => break,
+                    }
+                }
+                // Dropping a bounded sender alone may leave calloop asleep.
+                output(PtyEvent::Eof);
+            })?;
+        Ok(session)
+    }
+
+    pub fn resize(&mut self, rows: u16, cols: u16) -> io::Result<()> {
+        self.resize_marked(rows, cols, &mut [])
+    }
+    pub fn limit_history(&mut self, limit: usize) {
+        self.parser.screen_mut().limit_history(limit.min(50000));
+    }
+    pub fn resize_marked(
+        &mut self,
+        rows: u16,
+        cols: u16,
+        marks: &mut [Option<(u16, u16)>],
+    ) -> io::Result<()> {
+        let next = size(rows, cols);
+        if self.screen().size() != (next.rows, next.cols) {
+            self.master.resize(next).map_err(io::Error::other)?;
+            self.parser.screen_mut().reflow(next.rows, next.cols, marks);
+        }
+        Ok(())
+    }
+
+    pub fn jump_prompt(&mut self, older: bool) {
+        self.parser.screen_mut().jump_prompt(older);
+    }
+    pub fn scroll(&mut self, delta: isize) {
+        let offset = self.screen().scrollback().saturating_add_signed(delta);
+        self.parser.screen_mut().set_scrollback(offset);
+    }
+    pub fn process(&mut self, bytes: &[u8]) {
+        self.parser.process(bytes);
+        let hooks = self.parser.callbacks_mut();
+        if !hooks.replies.is_empty() {
+            let _ = self.input.send(&hooks.replies);
+            hooks.replies.clear();
+        }
+    }
+    pub fn take_title(&mut self) -> Option<String> {
+        let hooks = self.parser.callbacks_mut();
+        let title = hooks.title.take()?;
+        hooks.status.title.clone_from(&title);
+        Some(title)
+    }
+    pub fn status(&self) -> &Status {
+        &self.parser.callbacks().status
+    }
+    /// Page through physical rows once, keeping coordinates relative to the live viewport.
+    pub fn visit_rows(&mut self, mut visit: impl FnMut(isize, &str) -> bool) {
+        let s = self.parser.screen_mut();
+        let original = s.scrollback();
+        let (rows, cols) = s.size();
+        s.set_scrollback(usize::MAX);
+        'pages: loop {
+            let offset = s.scrollback();
+            let take = if offset == 0 {
+                rows as usize
+            } else {
+                offset.min(rows as usize)
+            };
+            for (i, line) in s.rows(0, cols).take(take).enumerate() {
+                if !visit(i as isize - offset as isize, &line) {
+                    break 'pages;
+                }
+            }
+            if offset == 0 {
+                break;
+            }
+            s.set_scrollback(offset - take);
+        }
+        s.set_scrollback(original);
+    }
+    pub fn screen(&self) -> &Screen {
+        self.parser.screen()
+    }
+    pub fn send(&mut self, bytes: &[u8]) -> io::Result<()> {
+        self.input.send(bytes)
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        if matches!(self.child.try_wait(), Ok(None)) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn scrollback_keeps_recent_rows_and_returns_to_live_output() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut s = Session::spawn("/bin/sh".as_ref(), 8, 40, move |b| tx.send(b).is_ok()).unwrap();
+        s.send(b"seq 10000; exit\r").unwrap();
+        while let PtyEvent::Data(chunk) =
+            rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap()
+        {
+            s.process(&chunk);
+        }
+        assert!(s.screen().contents().lines().any(|line| line == "10000"));
+        s.scroll(10000);
+        assert!(s.screen().scrollback() >= 9990);
+        assert!(!s.screen().contents().lines().any(|l| l == "10000"));
+        s.scroll(isize::MIN);
+        assert!(s.screen().contents().contains("10000"));
+    }
+
+    #[test]
+    fn reflow_restores_cjk_and_selection() {
+        let mut p = vt100::Parser::new(6, 16, 100);
+        p.process("abc界def界ghijk".as_bytes());
+        let before = p.screen().contents();
+        let pos = p.screen().cursor_position();
+        let mut marks = [Some((0, 3)), Some((0, 8))];
+        p.screen_mut().reflow(6, 4, &mut marks);
+        assert_eq!(p.screen().contents(), before);
+        assert_eq!(marks[0], Some((1, 0)));
+        p.screen_mut().reflow(6, 16, &mut marks);
+        assert_eq!(p.screen().contents(), before);
+        assert_eq!(p.screen().cursor_position(), pos);
+        assert_eq!(marks, [Some((0, 3)), Some((0, 8))]);
+    }
+    #[test]
+    fn reflow_anchors_scrolled_view_and_limits() {
+        let mut p = vt100::Parser::new(4, 12, 10000);
+        for n in 0..10000 {
+            p.process(format!("{n:04} ABCD\r\n").as_bytes());
+        }
+        p.screen_mut().set_scrollback(40);
+        let head = p.screen().contents()[..4].to_owned();
+        for cols in [5, 15, 6, 12] {
+            p.screen_mut().reflow(4, cols, &mut []);
+            assert!(p.screen().contents().starts_with(&head));
+        }
+        p.screen_mut().limit_history(0);
+        p.screen_mut().set_scrollback(10000);
+        assert_eq!(p.screen().scrollback(), 0);
+        assert!(p.screen().contents().contains("9999"));
+    }
+    #[test]
+    fn prompt_marks_survive_reflow() {
+        let mut p = vt100::Parser::new_with_callbacks(3, 20, 100, Hooks::default());
+        p.process(b"\x1b]133;A\x07one\r\n1234567890\r\n\x1b]133;A\x07two\r\n3\r\n4\r\n5");
+        p.screen_mut().reflow(3, 5, &mut []);
+        for (older, expected) in [(true, "two"), (true, "one"), (false, "two")] {
+            p.screen_mut().jump_prompt(older);
+            assert!(
+                p.screen().contents().starts_with(expected),
+                "{expected} {:?} offset {}",
+                p.screen().contents(),
+                p.screen().scrollback()
+            );
+            assert!(p.screen().is_prompt(0));
+        }
+    }
+    #[test]
+    fn progress_is_not_a_notification() {
+        let mut p = vt100::Parser::new_with_callbacks(5, 20, 0, Hooks::default());
+        p.process(b"\x1b]7;file:///tmp\x07\x1b]133;C\x07\x1b]9;hello\x07\x1b]9;4;1;42\x07\x1b]133;D;1\x07");
+        let st = &p.callbacks().status;
+        assert_eq!(st.notice, "hello");
+        assert_eq!(st.progress, Some(42));
+        assert_eq!(st.directory, "/tmp");
+        assert!(st.command.starts_with("Exit 1 "));
+    }
+    #[test]
+    fn callbacks_handle_fragmented_queries() {
+        let mut p = vt100::Parser::new_with_callbacks(5, 20, 0, Hooks::default());
+        for b in b"abc\x1b[6n\x1b]2;hello\x07\x1b[5n" {
+            p.process(&[*b]);
+        }
+        assert_eq!(p.callbacks().title.as_deref(), Some("hello"));
+        p.process(b"\x1b[0c\x1b[c\x1b[?1;2c");
+        assert_eq!(
+            p.callbacks().replies,
+            b"\x1b[1;4R\x1b[0n\x1b[?1;2c\x1b[?1;2c"
+        );
+    }
+    #[test]
+    fn interactive_shell_resizes_and_reports_output() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut s =
+            Session::spawn("/bin/sh".as_ref(), 24, 80, move |b| tx.send(b).is_ok()).unwrap();
+        s.resize(15, 60).unwrap();
+        s.send(b"printf '\\033[2J\\033[H\\033[31m%s\\033[0m ' test; stty size; exit\r")
+            .unwrap();
+        loop {
+            match rx.recv_timeout(std::time::Duration::from_secs(5)) {
+                Ok(PtyEvent::Data(chunk)) => s.process(&chunk),
+                Ok(PtyEvent::Eof) => break,
+                Err(e) => panic!("{e}"),
+            }
+        }
+        assert_eq!(s.screen().size(), (15, 60));
+        assert!(
+            s.screen().contents().contains("test 15 60"),
+            "{:?}",
+            s.screen().contents()
+        );
+        assert_eq!(s.screen().cell(0, 0).unwrap().fgcolor(), Color::Idx(1));
+    }
+}

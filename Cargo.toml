@@ -1,0 +1,35 @@
+[workspace]
+resolver = "2"
+exclude = ["vendor/vt100"]
+members = [
+    "crates/vt-app",
+    "crates/vt-gpu",
+    "crates/vt-atlas",
+    "crates/vt-shell",
+    "crates/vt-ui",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+vt-gpu = { path = "crates/vt-gpu" }
+vt-atlas = { path = "crates/vt-atlas" }
+vt-shell = { path = "crates/vt-shell" }
+vt-ui = { path = "crates/vt-ui" }
+
+ash = "0.38"
+cosmic-text = "0.14"
+smithay-client-toolkit = { version = "0.19", default-features = false, features = ["calloop", "xkbcommon"] }
+wayland-client = { version = "0.31", features = ["system"] }
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[patch.crates-io]
+vt100 = { path = "vendor/vt100" }

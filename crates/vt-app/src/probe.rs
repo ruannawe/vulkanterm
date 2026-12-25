@@ -1,0 +1,411 @@
+//! Only built for the opt-in headless test. Never schedule work after the burst.
+use std::time::Instant;
+
+pub struct Probe {
+    pub pending: Option<String>,
+    shown: Option<String>,
+    saved_frame: Option<crate::chrome::Frame>,
+    pub check_caret: bool,
+    pub ready: bool,
+    pub enter_serial: Option<u32>,
+    remaining: usize,
+    start: Instant,
+    scroll_pending: bool,
+}
+
+impl Probe {
+    pub fn from_env() -> Option<Self> {
+        Some(Self {
+            pending: None,
+            shown: None,
+            saved_frame: None,
+            check_caret: false,
+            ready: false,
+            enter_serial: None,
+            remaining: std::env::var("VT_E2E_REDRAWS").ok()?.parse().ok()?,
+            start: Instant::now(),
+            scroll_pending: false,
+        })
+    }
+
+    pub fn submitted(&mut self, screen: &vt_shell::Screen) {
+        self.shown = self.pending.take();
+        eprintln!("submitted");
+        if self.remaining == 0 {
+            let contents = screen.contents();
+            if screen.hyperlink(0, 0) == Some("https://example.org") {
+                eprintln!("explicit link");
+            }
+            for line in contents.lines() {
+                if matches!(
+                    line,
+                    "TAB_OK"
+                        | "Ready."
+                        | "10 42"
+                        | "22 42"
+                        | "FULL:22 85"
+                        | "END_ZERO"
+                        | "END_FULL"
+                        | "END_MOTION"
+                ) {
+                    eprintln!("pty {line}");
+                }
+            }
+            self.scroll_pending = contents.lines().any(|line| line == "10000");
+            if contents.lines().any(|line| line == "vulkanterm") {
+                eprintln!("paste echoed");
+            }
+        }
+    }
+
+    pub fn callback(&mut self) -> bool {
+        eprintln!("callback {}", self.start.elapsed().as_micros());
+        if let Some(name) = self.shown.take() {
+            eprintln!("shown {name}");
+        }
+        if self.scroll_pending {
+            eprintln!("scroll complete");
+            self.scroll_pending = false;
+        }
+        if self.remaining == 0 {
+            return false;
+        }
+        self.remaining -= 1;
+        true
+    }
+}
+
+impl crate::AppState {
+    fn probe_click(&mut self, pos: (f64, f64)) {
+        use smithay_client_toolkit::seat::pointer::{PointerEventKind as E, BTN_LEFT};
+        let serial = self.probe.as_ref().unwrap().enter_serial.unwrap();
+        self.pointer_event(
+            pos,
+            &E::Press {
+                time: 0,
+                button: BTN_LEFT,
+                serial,
+            },
+        );
+        self.pointer_event(
+            pos,
+            &E::Release {
+                time: 1,
+                button: BTN_LEFT,
+                serial,
+            },
+        );
+    }
+    fn test_pointer_command(&mut self, command: &str) {
+        use smithay_client_toolkit::seat::keyboard::{KeyEvent, Keysym};
+        use smithay_client_toolkit::seat::pointer::{
+            AxisScroll, PointerEventKind as Event, BTN_LEFT,
+        };
+        let key = |keysym| KeyEvent {
+            time: 0,
+            raw_code: 0,
+            keysym,
+            utf8: None,
+        };
+        match command {
+            "hover" => {
+                self.mods.ctrl = true;
+                self.pointer_event((20., 54.), &Event::Motion { time: 1 });
+                let link = self.hover.as_ref().unwrap();
+                assert_eq!(link.url, "https://example.org");
+                assert_eq!((link.first, link.last), (0, 3));
+                self.mods = Default::default();
+                self.pointer_event((20., 54.), &Event::Motion { time: 2 });
+                assert!(self.hover.is_none());
+                eprintln!("link checked");
+            }
+            "right" => self.open_pane(Some(true)),
+            "below" => self.open_pane(Some(false)),
+            "settings" => {
+                self.probe_click((self.button_center(crate::chrome::Button::Settings), 17.));
+                self.key(key(Keysym::Tab));
+                self.key(key(Keysym::Down));
+                self.key(key(Keysym::Down));
+                assert_eq!(self.settings.as_ref().unwrap().group, 1);
+                eprintln!("settings open");
+            }
+            "toggle-erase" => {
+                self.key(key(Keysym::Right));
+                self.key(key(Keysym::Escape));
+            }
+            "server-frame" => {
+                self.probe.as_mut().unwrap().saved_frame = Some(self.frame);
+                self.frame = Default::default();
+                self.invalidate_grid();
+                eprintln!("server layout");
+            }
+            "client-frame" => {
+                self.frame = crate::chrome::Frame::client_preview();
+                self.invalidate_grid();
+                eprintln!("client layout");
+            }
+            "actions" => {
+                self.frame = self.probe.as_mut().unwrap().saved_frame.take().unwrap();
+                self.invalidate_grid();
+                self.probe_click((self.button_center(crate::chrome::Button::Commands), 17.));
+                eprintln!("actions open");
+            }
+            "theme" => {
+                self.key(key(Keysym::Escape));
+                self.mods.ctrl = true;
+                self.mods.shift = true;
+                self.key(key(Keysym::P));
+                self.mods = Default::default();
+                self.paste_text("Themes");
+                self.key(key(Keysym::Return));
+                assert_eq!(self.theme(), Some(21));
+                self.key(key(Keysym::Left));
+                assert_eq!(self.theme(), Some(20));
+                eprintln!("preview material");
+            }
+            "save" => {
+                self.key(key(Keysym::Return));
+                assert_eq!(self.saved_theme, Some(20));
+                eprintln!("theme saved");
+            }
+            name if name.starts_with("capture ") => {
+                self.probe.as_mut().unwrap().pending = Some(name[8..].to_string());
+                self.dirty = true;
+            }
+            "close" => {
+                self.mods.ctrl = true;
+                self.mods.shift = true;
+                self.key(key(Keysym::W));
+                self.mods = Default::default();
+                assert!(self.ws.confirm);
+                self.key(key(Keysym::Return));
+            }
+            "type" => {
+                self.probe.as_mut().unwrap().check_caret = true;
+                self.send_input(b"echo Hello testing sample");
+            }
+            "letter" => self.send_input(b"w"),
+            "backspace" => self.key(key(Keysym::BackSpace)),
+            "word" => {
+                self.mods.ctrl = true;
+                self.key(key(Keysym::w));
+                self.mods = Default::default();
+            }
+            "clear-line" => {
+                self.probe.as_mut().unwrap().check_caret = false;
+                self.send_input(&[21]);
+            }
+            "shell" => self.open_pane(None),
+            "zero" => {
+                self.scroll_history(isize::MAX);
+                assert_eq!(
+                    self.active.session.as_ref().unwrap().screen().scrollback(),
+                    0
+                );
+                eprintln!("no history");
+            }
+            "full" => {
+                self.scroll_history(isize::MAX);
+                assert_eq!(
+                    self.active.session.as_ref().unwrap().screen().scrollback(),
+                    50000
+                );
+                eprintln!("full history");
+            }
+            "tabs" => {
+                assert!(!self.ws.bar());
+                let first = self.active.session.as_ref().unwrap().pid();
+                self.probe_click((self.button_center(crate::chrome::Button::New), 17.));
+                assert!(self.ws.bar());
+                assert_ne!(first, self.active.session.as_ref().unwrap().pid());
+                self.send_input(b"echo TAB_OK\r");
+            }
+            "split" => {
+                self.mods.ctrl = true;
+                self.mods.shift = true;
+                self.key(key(Keysym::D));
+                self.key(key(Keysym::E));
+                self.mods = Default::default();
+                assert_eq!(self.ws.layout(self.grid().area()).len(), 3);
+                self.send_input(b"stty size\r");
+            }
+            "drag" => {
+                let serial = self.probe.as_ref().unwrap().enter_serial.unwrap();
+                self.pointer_event(
+                    (608., 250.),
+                    &Event::Press {
+                        time: 0,
+                        button: BTN_LEFT,
+                        serial,
+                    },
+                );
+                assert!(self.ws.dragging());
+                self.pointer_event((608., 175.), &Event::Motion { time: 1 });
+                self.pointer_event(
+                    (608., 175.),
+                    &Event::Release {
+                        time: 2,
+                        button: BTN_LEFT,
+                        serial,
+                    },
+                );
+                let layout = self.ws.layout(self.grid().area());
+                assert_eq!(layout.last().unwrap().1.h, 14);
+                self.mods.ctrl = true;
+                self.mods.shift = true;
+                self.key(key(Keysym::plus));
+                self.mods = Default::default();
+                assert_eq!(self.ws.layout(self.grid().area()).last().unwrap().1.h, 10);
+                eprintln!("drag restored");
+            }
+            "cancel" => {
+                self.request_exit();
+                assert!(self.ws.confirm);
+                self.key(key(Keysym::Escape));
+                assert!(!self.exit && !self.ws.confirm);
+                eprintln!("cancelled");
+            }
+            "original" => {
+                assert!(!self.ws.bar());
+                assert_eq!(self.ws.id(), 0);
+                assert!(self
+                    .active
+                    .session
+                    .as_ref()
+                    .unwrap()
+                    .screen()
+                    .contents()
+                    .contains("10000"));
+                eprintln!("original restored");
+            }
+            "search" => {
+                self.mods.ctrl = true;
+                self.mods.shift = true;
+                self.key(key(Keysym::F));
+                self.mods = Default::default();
+                self.paste_text("5432");
+                assert!(self.active.overlay.counter() == "1/1");
+                assert!(self.active.session.as_ref().unwrap().screen().scrollback() > 4000);
+                eprintln!("search hit");
+            }
+            "palette" => {
+                self.probe_click((500., 106.));
+                assert!(self.active.overlay.flags()[0]);
+                self.probe_click((738., 106.));
+                self.mods.ctrl = true;
+                self.mods.shift = true;
+                self.key(key(Keysym::P));
+                self.mods = Default::default();
+                self.paste_text("btm");
+                self.probe_click((120., 145.));
+                assert_eq!(
+                    self.active.session.as_ref().unwrap().screen().scrollback(),
+                    0
+                );
+                eprintln!("palette live");
+            }
+
+            "top" => {
+                self.scroll_history(isize::MAX);
+                assert!(self.active.session.as_ref().unwrap().screen().scrollback() > 9900);
+                eprintln!("deep history");
+            }
+            "bottom" => {
+                self.scroll_history(isize::MIN);
+                assert!(self
+                    .active
+                    .session
+                    .as_ref()
+                    .unwrap()
+                    .screen()
+                    .contents()
+                    .contains("10000"));
+                eprintln!("live restored");
+            }
+            "select" => {
+                let serial = self
+                    .probe
+                    .as_ref()
+                    .unwrap()
+                    .enter_serial
+                    .expect("Weston keyboard focus");
+                self.pointer_event(
+                    (18., 54.),
+                    &Event::Press {
+                        time: 0,
+                        button: BTN_LEFT,
+                        serial,
+                    },
+                );
+                self.pointer_event((111., 54.), &Event::Motion { time: 1 });
+                self.pointer_event(
+                    (111., 54.),
+                    &Event::Release {
+                        time: 2,
+                        button: BTN_LEFT,
+                        serial,
+                    },
+                );
+                self.copy_selection(serial);
+            }
+            "paste" => self.request_paste(),
+            "up" | "down" => {
+                let discrete = if command == "up" { -1 } else { 1 };
+                self.pointer_event(
+                    (18., 54.),
+                    &Event::Axis {
+                        time: 0,
+                        horizontal: Default::default(),
+                        vertical: AxisScroll {
+                            discrete,
+                            ..Default::default()
+                        },
+                        source: None,
+                    },
+                );
+                eprintln!(
+                    "history offset {}",
+                    self.active.session.as_ref().unwrap().screen().scrollback()
+                );
+            }
+            _ => panic!("unknown test command"),
+        }
+    }
+
+    /// Exercise the same encoding and PTY write path as keyboard input.
+    pub fn inject_test_input(&mut self) -> std::io::Result<()> {
+        use smithay_client_toolkit::reexports::calloop::channel;
+        use smithay_client_toolkit::seat::keyboard::{KeyEvent, Keysym};
+        let (tx, rx) = channel::sync_channel(4);
+        std::thread::spawn(move || {
+            for line in std::io::stdin().lines().map_while(Result::ok) {
+                if tx.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        self.handle
+            .insert_source(rx, |event, _, state| {
+                if let channel::Event::Msg(line) = event {
+                    if let Some(command) = line.strip_prefix("@probe:") {
+                        state.test_pointer_command(command);
+                        return;
+                    }
+                    for ch in line.chars().chain(['\n']) {
+                        state.key(KeyEvent {
+                            time: 0,
+                            raw_code: 0,
+                            keysym: if ch == '\n' {
+                                Keysym::Return
+                            } else {
+                                Keysym::from_char(ch)
+                            },
+                            utf8: Some(ch.to_string()),
+                        });
+                    }
+                }
+            })
+            .map_err(|e| std::io::Error::other(e.error))?;
+        Ok(())
+    }
+}

@@ -1,0 +1,102 @@
+# VulkanTerm
+
+A native Wayland terminal for Linux, written in Rust and rendered with Vulkan.
+
+## Why I built it
+
+The first thing I noticed after using [Metalterm](https://github.com/pioner92/metalterm) on my Mac for a while was a habit I'd lost. I used to pause before hitting Enter on a command that might dump thousands of lines into my terminal. Would it freeze? Should I pipe it to `less` first?
+
+With Metalterm, I just hit Enter.
+
+It was fast, fluid, and beautiful. Watching all that output fly by while I was still in control made me feel a little like Tom Cruise in *Minority Report*. It felt like the hardware and software were working in perfect sync.
+
+I wanted that feeling on Linux, too. That's why I started VulkanTerm.
+
+![VulkanTerm showing a build and a Bash prompt docked below the output](docs/visual/dock.png)
+
+VulkanTerm is an independent project in active development. The goal is to bring that experience to Wayland. There's still work to do on text selection, input methods, font rendering, and compatibility with full-screen terminal applications. See the [parity backlog](docs/backlog.md) for the current gaps.
+
+## Try it
+
+You'll need a Wayland session, a Vulkan driver, and a monospace font. To build from source, install Rust, Cargo, `pkg-config`, the Wayland and `libxkbcommon` development files, and `glslangValidator` from glslang.
+
+```sh
+git clone https://github.com/ruannawe/vulkanterm.git
+cd vulkanterm
+cargo run --locked --release -p vulkanterm
+```
+
+On Nix, run the following from the repository root to use the included development environment.
+
+```sh
+nix-shell --run 'cargo run --locked --release -p vulkanterm'
+```
+
+The terminal starts `shell.command` if configured, otherwise `$SHELL` or `/bin/sh`. Use `--working-directory DIR` to choose a starting directory. Run `vulkanterm --help` for the other options.
+
+## A quick tour
+
+[Split panes](docs/visual/panes.png) let you keep a build running next to your editor. Each pane has its own shell, scrollback, and status bar. The [tab bar](docs/visual/tabs.png) appears when you open a second tab. Window controls follow the decoration mode negotiated with the Wayland compositor.
+
+Bash, Zsh, and Fish have built-in session integrations. Nushell uses its native integration. With a compatible prompt, the input dock keeps a single line of input near the bottom of the pane. Turn off **Shell → Input dock** to keep your usual prompt layout.
+
+| Shortcut | Action |
+| --- | --- |
+| Ctrl+, | Open [Settings](docs/visual/preferences.png) |
+| Ctrl+Shift+P | Open the [command palette](docs/visual/palette.png). Search for **Themes** to preview a theme with the arrow keys |
+| Ctrl+Shift+F | [Find](docs/visual/search.png) selected text or enter a query. Enter and Shift+Enter move between matches |
+| Alt+C / R / W in Find | Toggle case sensitivity, regular expressions, or whole words |
+| Ctrl+Shift+C / V | Copy or paste |
+| Shift+Page Up / Page Down | Scroll through history. Shift+Home / End jumps to the top or bottom |
+| Ctrl+Shift+↑ / ↓ | Jump between prompts with OSC 133 integration |
+| Ctrl+Shift+N / T | Open a window or tab |
+| Ctrl+Page Up / Page Down | Switch tabs. Add Shift to reorder them or use Alt+1 through Alt+9 to pick a tab |
+| Ctrl+Shift+B / R | Toggle the single-tab bar or rename the tab |
+| Ctrl+Shift+D / E | Split right or down. The palette also offers left and up |
+| Ctrl+Shift+Tab / Z | Cycle through panes or toggle pane zoom |
+| Ctrl+Alt+Arrow keys | Focus a neighboring pane |
+| Ctrl+Shift+= | Equalize splits. Drag a divider to resize and press Esc to cancel |
+| Ctrl+Shift+W | Close the focused pane. If prompted, press Enter to confirm or Esc to cancel |
+
+Drag to select, double-click a word, or triple-click a line. Shift+click and Shift+Arrow extend a selection. Hold Shift to select when a terminal application captures the mouse. Ctrl+click opens HTTP(S) links with `xdg-open`.
+
+Ctrl+C and Ctrl+D reach the running program. Ctrl+D at an empty prompt can exit the shell. Paste accepts up to 1 MiB of UTF-8 text and converts line breaks and tabs to spaces unless the application enables bracketed paste.
+
+## Configuration
+
+Click the gear or press **Ctrl+,**. Tab changes sections, ↑ and ↓ select an option, ← and → save changes, and Esc closes the panel. To disable animations such as the [Backspace effect](docs/visual/shatter.png), enable **Motion → Reduce motion**.
+
+Settings share one optional file with your editor, `~/.config/vulkanterm/config.toml` or `$XDG_CONFIG_HOME/vulkanterm/config.toml`. Here's a small example.
+
+```toml
+[font]
+family = "monospace"
+size = 14.0
+
+[shell]
+scrollback = 10000
+input_dock = true
+git_status = false
+
+[appearance]
+theme = "metalterm"
+```
+
+See the [full example](docs/config.example.toml) and run `vulkanterm --list-themes` for available palettes. Saving reloads the file. If validation fails during a reload, the last valid configuration stays active. Initial dimensions apply to new windows and shell changes apply to new sessions. Reducing scrollback discards the oldest lines.
+
+## Development and testing
+
+The [Wayland app](crates/vt-app) coordinates the [Vulkan renderer](crates/vt-gpu), [glyph atlas](crates/vt-atlas), [PTY and terminal grid](crates/vt-shell), and [UI state](crates/vt-ui). Set `RUST_LOG=debug` for diagnostic logs.
+
+```sh
+nix-shell --run 'cargo test --locked --release --workspace'
+nix-shell --run 'VT_TEST_SHELLS=1 cargo test --locked --release -p vulkanterm --features e2e --test e2e -- --ignored --nocapture'
+```
+
+The end-to-end test runs under an isolated Weston compositor with a temporary configuration. It exercises real shells, selection, clipboard, and scrollback. Screenshots and measurements are written to `target/tmp/vulkanterm-e2e/`. The [test guide](docs/e2e.md), [design notes](docs/design-ux.md), [settings comparison](docs/metalterm-config.md), and [Vulkan backend notes](docs/vulkan-backend.md) are in Portuguese.
+
+## Credits
+
+Thank you to [Alex Shumihin and Metalterm](https://github.com/pioner92/metalterm) for the inspiration and the [color palettes](crates/vt-app/METALTERM-LICENSE). VulkanTerm uses its own material shader and a [locally modified version of vt100](vendor/vt100/LOCAL.md) for reflow and navigation.
+
+The workspace is licensed under MIT or Apache-2.0, at your option. See also the [Metalterm](crates/vt-app/METALTERM-LICENSE) and [vt100](vendor/vt100/LICENSE) license notices.

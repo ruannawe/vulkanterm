@@ -1,0 +1,10 @@
+typeset -g __vt_dir=$ZDOTDIR
+if (( ${+VT_ORIGINAL_ZDOTDIR} )); then
+    export ZDOTDIR=$VT_ORIGINAL_ZDOTDIR
+    unset VT_ORIGINAL_ZDOTDIR
+else
+    unset ZDOTDIR
+fi
+[[ -r ${ZDOTDIR-$HOME}/.zshenv ]] && source "${ZDOTDIR-$HOME}/.zshenv"
+if (( ${+ZDOTDIR} )); then typeset -g __vt_original=$ZDOTDIR; fi
+ZDOTDIR=$__vt_dir

@@ -1,0 +1,49 @@
+# Copie para ~/.config/vulkanterm/config.toml
+
+[window]
+title = "vulkanterm"
+always_show_tabs = false
+close_on_exit = true
+confirm_close = "running" # never, running ou always
+width = 1280
+height = 800
+# Opacidade do fundo (0.0 a 1.0). O blur fica a cargo do compositor (Hyprland/Sway).
+opacity = 1.0
+
+[colors]
+background = "#0b0b0f"
+foreground = "#e2d8c9"
+
+[font]
+family = "monospace"
+# Tamanho em pixels lógicos, antes da escala Wayland.
+size = 14.0
+
+[shell]
+# Executável, sem argumentos. Vazio usa $SHELL e depois /bin/sh.
+command = ""
+scrollback = 10000 # 0 a 50000, por painel
+input_dock = true # Use false para manter o prompt original do shell
+git_status = false # Executa git status em segundo plano nos diretórios locais
+
+[typography]
+cursor = "bar" # bar, block ou underline
+line_height = 1.2 # 1.0 a 1.4
+
+[appearance]
+# Vazio mantém [colors]. Use vulkanterm --list-themes para listar os nomes.
+theme = ""
+command_gutter = false
+
+[appearance.material]
+grain = 1.0 # 0.3 a 1.8
+sheen = 1.0 # 0 a 1.6
+
+[motion]
+buffer_lift = "smooth" # smooth ou off
+keypress = "rise" # rise ou off
+delete_mode = "shatter" # shatter ou off
+smooth_scrolling = true
+cursor_motion = "ease" # off ou ease
+duration = 240 # 0 a 600 ms
+reduce_motion = "off" # on ou off
