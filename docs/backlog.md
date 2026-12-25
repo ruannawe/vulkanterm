@@ -6,10 +6,12 @@ O escopo é reproduzir o [Metalterm 0.2.1 na revisão 6a4306a](https://github.co
 
 | Área | Próximo resultado verificável |
 |---|---|
-| Terminal | Validar composição por IME e compatibilidade com SSH e terminfo. |
+| Terminal | Conferir candidatos com IBus ou Fcitx5 e validar compatibilidade com SSH e terminfo. |
 | Sessão | Editar comandos multilinha na entrada fixa, recuperar o histórico do zsh e comparar cursor, exclusão e rodapé com os [três vídeos](referencia-visual.md). |
 | Abas e painéis | Completar menus e lista de abas, mover uma aba entre janelas mantendo a sessão e restaurar layouts com shells novos. |
 | Preferências | Abrir uma janela própria, restaurar padrões e importar temas. Conferir os [40 campos](metalterm-config.md) e registrar diferenças de plataforma. |
+
+**T04, U01 e U02** — O [E2E no Sway](e2e.md#composição-de-texto-no-wayland) cobre composição por IME no terminal, na busca, na paleta e ao renomear abas, além de teclas mortas no shell. Falta conferir a janela de candidatos com escala fracionária e um teclado ABNT2 físico.
 
 **T02 e T04** — O [E2E com aplicativos reais](e2e.md#aplicativos-em-tela-alternativa) cobre rolagem no less, edição e gravação no Vim, entrada pelo tmux e retorno à tela principal. A roda segue o [modo 1007 do Metalterm](https://github.com/pioner92/metalterm/blob/6a4306a33ab287d359da516ded21c34d30b21791/crates/mt-core/src/term/tests/modes.rs#L366-L487), com prioridade para aplicativos que capturam o mouse.
 
@@ -23,7 +25,7 @@ Seguimos o [modelo de configurações do Metalterm](https://github.com/pioner92/
 | Etapa | Evidência | Limites |
 |---|---|---|
 | P0 · C01/T01 | [Configuração](../crates/vt-app/src/config.rs), [recomposição](../vendor/vt100/src/grid/reflow.rs), [testes](../crates/vt-shell/src/lib.rs). Recarga atômica, rejeição de campos inválidos e histórico ao vivo. CJK e leitura durante recomposição em testes Rust. | A tela alternativa e regiões de rolagem conservam o redimensionamento original. Falta validar o arrasto contínuo das bordas em escala fracionária no Hyprland. |
-| P0 · T02–T06/R01 | [PTY](../crates/vt-shell/src/lib.rs), [mouse](../crates/vt-app/src/pointer.rs), [GPU](../crates/vt-gpu/src/text.rs). DSR 5/6, títulos, mouse SGR e pixels, seleção por clique, colagem filtrada e cópia de blocos alterados de 256 bytes por buffer. | A grade e o atlas ainda são recompostos na CPU. Faltam IME, Kitty, OSC de cores, arquivos e imagens, OSC 52 e testes com vttest e SSH. |
+| P0 · T02–T06/R01 | [PTY](../crates/vt-shell/src/lib.rs), [mouse](../crates/vt-app/src/pointer.rs), [GPU](../crates/vt-gpu/src/text.rs). DSR 5/6, títulos, mouse SGR e pixels, seleção por clique, colagem filtrada e cópia de blocos alterados de 256 bytes por buffer. | A grade e o atlas ainda são recompostos na CPU. Faltam testes com IMEs de uso diário, Kitty, OSC de cores, arquivos e imagens, OSC 52 e testes com vttest e SSH. |
 | P1 · D01/S01/S02/S04/N01 | [Integrações](../crates/vt-shell/src/integration.rs), [grade](../crates/vt-app/src/grid.rs). [Cabeçalho e rodapé](../crates/vt-app/src/chrome.rs), [capturas a 100%](design-ux.md), OSC 7/133, salto entre prompts, tempo e saída, BEL, progresso e avisos no rodapé. [Git local opcional](../crates/vt-app/src/status.rs) em segundo plano. | Sem notificações de desktop, captura completa de comandos, edição fixa multilinha ou ambiente Python. O indicador de rolagem é estático. |
 | P1 · S05 | [Links](../crates/vt-app/src/links.rs) HTTP(S) explícitos por OSC 8 e detectados por linha. Ctrl exibe o destino ao mover o mouse. | Sem abertura de caminhos. O E2E cobre o destaque lógico sem lançar o navegador. |
 | P1 · U01/U02 | [Busca e paleta](../crates/vt-app/src/overlay.rs). Painéis flutuantes com teclado e mouse. Busca da seleção ou digitada, caixa, regex, palavra, contador e destaque atual. Filtro aproximado e ações de sessão. | Busca síncrona por linha física. Sem recentes persistidos ou lista agrupada. |
@@ -62,7 +64,7 @@ Referências — [terminal e protocolos](https://github.com/pioner92/metalterm/b
 | S04 | Parcial | Barra de status com caminho, branch, alterações, arquivos novos, commits à frente, stash e ambiente Python quando disponível. Atualizar fora da thread gráfica. Trocar entre repositório e diretório comum sem exibir dados antigos. |
 | S05 | Parcial | Links explícitos OSC 8, URLs e caminhos detectados. Sublinhar somente o trecho sob o modificador. Resolver caminhos pelo diretório da linha, preservar através de T01 e impedir que um caminho remoto seja aberto como local. |
 | U01 | Parcial | Busca na sessão e no histórico após T01. Implementar contador, anterior/próximo, caixa, regex, palavra inteira, busca da seleção e destaque. Cobrir zero resultados, padrão inválido, IME e fechamento com Esc. |
-| U02 | Parcial | Paleta de comandos com filtro aproximado, grupos, teclas, recentes persistidos e confirmação destrutiva. Validar composição por IME na paleta e na busca. Uma sobreposição por vez. Ao fechar, devolver foco ao painel sem enviar a consulta ao shell. Incluir ações conforme forem implementadas. |
+| U02 | Parcial | Paleta de comandos com filtro aproximado, grupos, teclas, recentes persistidos e confirmação destrutiva. Uma sobreposição por vez. Ao fechar, devolver foco ao painel sem enviar a consulta ao shell. Incluir ações conforme forem implementadas. |
 | N01 | Parcial | Processar BEL, OSC 9 e 777 de notificação e OSC 9;4 de progresso como eventos distintos. Respeitar foco, preferências e disponibilidade do serviço de notificações. Verificar que progresso não gera uma notificação por atualização. |
 
 Referências — [integração e blocos](https://github.com/pioner92/metalterm/blob/6a4306a33ab287d359da516ded21c34d30b21791/crates/mt-core/src/semantic.rs), [decisão do dock](https://github.com/pioner92/metalterm/blob/6a4306a33ab287d359da516ded21c34d30b21791/crates/mt-core/src/pty.rs), [Nushell](https://github.com/pioner92/metalterm/blob/6a4306a33ab287d359da516ded21c34d30b21791/docs/nushell-integration.md), [Git](https://github.com/pioner92/metalterm/blob/6a4306a33ab287d359da516ded21c34d30b21791/crates/mt-core/src/gitstatus.rs), [completação](https://github.com/pioner92/metalterm/blob/6a4306a33ab287d359da516ded21c34d30b21791/crates/mt-core/src/completion.rs) e [links](https://github.com/pioner92/metalterm/blob/6a4306a33ab287d359da516ded21c34d30b21791/crates/mt-gpu/src/path_link.rs).

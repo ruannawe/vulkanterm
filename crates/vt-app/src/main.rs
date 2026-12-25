@@ -3,6 +3,7 @@ mod clipboard;
 mod config;
 mod context;
 mod grid;
+mod ime;
 mod keyboard;
 mod links;
 mod motion;
@@ -185,6 +186,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         handle: event_loop.handle(),
         seat_state: SeatState::new(&globals, &qh),
         keyboard: None,
+        ime: ime::Ime::bind(&globals, &qh),
         compositor_state,
         shm: Shm::bind(&globals, &qh)?,
         pointer: None,
@@ -239,6 +241,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 struct AppState {
+    ime: ime::Ime,
     settings: Option<settings::Settings>,
     // Field order matters: `renderer` must drop before `window` and `conn`.
     renderer: Option<GpuRenderer>,
@@ -411,6 +414,7 @@ impl AppState {
     }
 
     fn render_if_needed(&mut self) {
+        self.sync_ime_focus();
         if !self.configured || !self.dirty || self.frame_callback_pending {
             return;
         }
@@ -424,6 +428,7 @@ impl AppState {
             self.exit = true;
             return;
         }
+        self.sync_ime_rect();
         #[cfg(feature = "e2e")]
         if self.probe.as_ref().is_some_and(|p| !p.ready)
             && !self

@@ -16,6 +16,8 @@ pkgs.mkShell {
     pkg-config
     glslang
     weston
+    sway-unwrapped
+    wtype
     vim
     less
     tmux

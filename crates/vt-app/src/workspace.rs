@@ -226,7 +226,7 @@ impl Workspace {
             return Some("Close all sessions? Enter to close · Esc to cancel".into());
         }
         if let Some(s) = &self.rename {
-            return Some(format!("Tab name  {s}▏"));
+            return Some(format!("Tab name  {s}"));
         }
         None
     }
@@ -572,7 +572,7 @@ impl AppState {
                     text.unwrap_or_default()
                         .chars()
                         .filter(|c| !c.is_control())
-                        .take(32usize.saturating_sub(name.len())),
+                        .take(32usize.saturating_sub(name.chars().count())),
                 ),
             }
             self.invalidate_grid();

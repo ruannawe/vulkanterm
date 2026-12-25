@@ -4,7 +4,7 @@ use crate::{
     grid::{rgb, Grid},
     themes, AppState,
 };
-use unicode_width::UnicodeWidthChar;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 use vt_atlas::{AtlasError, Cell, TextBatch};
 use vt_ui::OverlayMode;
 type Color = [u8; 3];
@@ -31,6 +31,7 @@ fn fit(text: &str, px: i32) -> String {
 }
 struct Ui<'a> {
     batch: &'a mut TextBatch,
+    input: Option<crate::ime::Rect>,
     labels: Vec<(String, i32, i32, Color)>,
     scale: f32,
     fg: Color,
@@ -69,6 +70,53 @@ impl Ui<'_> {
                 c,
             ));
         }
+    }
+    fn field(&mut self, x: i32, y: i32, width: i32, text: &str, preview: &crate::ime::Preedit) {
+        let reserve = (8 * preview.text.width() as i32 + 8).min(width);
+        let mut available = width - reserve;
+        let start = text
+            .char_indices()
+            .rev()
+            .find_map(|(i, c)| {
+                available -= 8 * c.width().unwrap_or(1) as i32;
+                (available < 0).then_some(i + c.len_utf8())
+            })
+            .unwrap_or(0);
+        let visible = &text[start..];
+        self.text(x, y, width, visible, self.fg);
+        let end = x + 8 * visible.width() as i32;
+        self.input = Some([end, y - 10, 8, 20]);
+        if preview.text.is_empty() {
+            self.text(end, y, 8, "▏", self.fg);
+        }
+    }
+    fn preedit(
+        &mut self,
+        [x, y, _, height]: crate::ime::Rect,
+        preview: &crate::ime::Preedit,
+        w: i32,
+        h: i32,
+    ) {
+        let width = (preview.text.width() as i32 * 8 + 4).min(w).max(4);
+        let x = x.min(w - width).max(0);
+        let y = (y + height / 2 - 10).min(h - 20).max(0);
+        self.rect([x, y, width, 20], 0, self.panel, 255);
+        if let Some((a, b)) = preview.cursor {
+            let pos = |col: usize| (2 + col as i32 * 8).min(width - 2);
+            self.rect(
+                [
+                    x + pos(a.min(b)),
+                    y + 1,
+                    (pos(a.max(b)) - pos(a.min(b))).max(1),
+                    17,
+                ],
+                0,
+                self.accent,
+                if a == b { 255 } else { 90 },
+            );
+        }
+        self.text(x + 2, y + 10, width - 4, &preview.text, self.fg);
+        self.rect([x, y + 19, width, 1], 0, self.accent, 255);
     }
     fn card(&mut self, [x, y, w, h]: [i32; 4]) {
         for i in (1..=6).rev() {
@@ -246,7 +294,11 @@ impl Ui<'_> {
             let width = (w - 24).min(500);
             let x = (w - width) / 2;
             self.card([x, 54, width, 66]);
-            self.text(x + 18, 87, width - 36, &s, self.fg);
+            if app.ws.rename.is_some() {
+                self.field(x + 18, 87, width - 36, &s, &app.ime.preview);
+            } else {
+                self.text(x + 18, 87, width - 36, &s, self.fg);
+            }
         } else if let Some(p) = &app.picker {
             let width = (w - 28).min(470);
             let x = (w - width) / 2;
@@ -284,13 +336,7 @@ impl Ui<'_> {
             let y = app.header_height() + 12;
             self.card([x, y, width, 80]);
             let count = o.counter();
-            self.text(
-                x + 15,
-                y + 23,
-                width - 138,
-                &format!("{}▏", o.query),
-                self.fg,
-            );
+            self.field(x + 15, y + 23, width - 138, &o.query, &app.ime.preview);
             self.text(x + width - 120, y + 23, 110, &count, self.accent);
             self.rect([x + 12, y + 41, width - 24, 1], 0, self.line, 255);
             for (i, (flag, label)) in o.flags().into_iter().zip(["Aa", " .*", " ab "]).enumerate() {
@@ -324,21 +370,12 @@ impl Ui<'_> {
             } = Palette::layout(app);
             self.card([x, y, width, height]);
             self.text(x + 19, y + 26, 20, "❯", self.accent);
-            self.text(
-                x + 43,
-                y + 26,
-                width - 110,
-                if o.query.is_empty() {
-                    "Search commands…"
-                } else {
-                    &o.query
-                },
-                if o.query.is_empty() {
-                    self.dim
-                } else {
-                    self.fg
-                },
-            );
+            if o.query.is_empty() && app.ime.preview.text.is_empty() {
+                self.input = Some([x + 43, y + 16, 8, 20]);
+                self.text(x + 43, y + 26, width - 110, "Search commands…", self.dim);
+            } else {
+                self.field(x + 43, y + 26, width - 110, &o.query, &app.ime.preview);
+            }
             self.text(x + width - 52, y + 26, 42, "Esc", self.dim);
             self.rect([x + 1, y + 51, width - 2, 1], 0, self.line, 255);
             if entries.is_empty() {
@@ -681,6 +718,7 @@ impl AppState {
         let mut ui = Ui {
             batch,
             labels: vec![],
+            input: None,
             scale: grid.scale,
             fg,
             dim: mix(bg, fg, 0.68),
@@ -901,6 +939,12 @@ impl AppState {
             ui.dim = dim;
         }
         ui.overlay(self, w, h);
+        if let Some(rect) = ui.input {
+            self.ime.rect = Some(rect);
+        }
+        if let Some(rect) = self.ime.rect.filter(|_| !self.ime.preview.text.is_empty()) {
+            ui.preedit(rect, &self.ime.preview, w, h);
+        }
         let layer = self.engine.layout_cells(
             ui.labels.iter().map(|(text, x, y, c)| Cell {
                 text,

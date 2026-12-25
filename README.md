@@ -14,7 +14,7 @@ I wanted that feeling on Linux, too. That's why I started VulkanTerm.
 
 ![VulkanTerm showing a build and a Bash prompt docked below the output](docs/visual/dock.png)
 
-VulkanTerm is an independent project in active development. The goal is to bring that experience to Wayland. There's still work to do on text selection, input methods, font rendering, and compatibility with full-screen terminal applications. See the [parity backlog](docs/backlog.md) for the current gaps.
+VulkanTerm is an independent project in active development. The goal is to bring that experience to Wayland. There's still work to do on text selection, font rendering, and compatibility with full-screen terminal applications. See the [parity backlog](docs/backlog.md) for the current gaps.
 
 ## Try it
 
@@ -66,6 +66,8 @@ Drag to select, double-click a word, or triple-click a line. Scroll while draggi
 
 In full-screen programs such as `less`, scrolling sends arrow keys unless the program captures the mouse or disables alternate scrolling. In the shell, scrolling moves through the terminal history.
 
+On Wayland compositors with `text-input-v3`, the terminal, Find, command palette, and tab rename field show an underlined preview while you compose text. The shell receives only confirmed text. VulkanTerm shares the contents of these three editable fields with the input method and keeps the terminal grid private. Dead keys use the system XKB compose table even without the Wayland extension.
+
 Ctrl+C and Ctrl+D reach the running program. Ctrl+D at an empty prompt can exit the shell. Paste accepts up to 1 MiB of UTF-8 text and converts line breaks and tabs to spaces unless the application enables bracketed paste.
 
 ## Configuration
@@ -96,10 +98,11 @@ The [Wayland app](crates/vt-app) coordinates the [Vulkan renderer](crates/vt-gpu
 
 ```sh
 nix-shell --run 'cargo test --locked --release --workspace'
+nix-shell --run 'cargo test --locked --release -p vulkanterm --test ime -- --ignored'
 nix-shell --run 'VT_TEST_TUIS=1 VT_TEST_SHELLS=1 cargo test --locked --release -p vulkanterm --features e2e --test e2e -- --ignored --nocapture --test-threads=1'
 ```
 
-The end-to-end tests run under isolated Weston compositors. The desktop test maximizes and restores the window during 10,000 lines of output, then verifies the text, selection, cursor, and PTY dimensions. The kiosk test exercises real shells, selection, clipboard, and scrollback. With `VT_TEST_TUIS=1`, it also runs less, Vim, and tmux from the Nix development shell. Screenshots and measurements are written to `target/tmp/vulkanterm-e2e/`. The [test guide](docs/e2e.md), [design notes](docs/design-ux.md), [settings comparison](docs/metalterm-config.md), and [Vulkan backend notes](docs/vulkan-backend.md) are in Portuguese.
+The input test uses a private headless Sway session, a test input method, and wtype for dead keys. The other graphical tests use isolated Weston compositors. The desktop test maximizes and restores the window during 10,000 lines of output, then verifies the text, selection, cursor, and PTY dimensions. The kiosk test exercises real shells, selection, clipboard, and scrollback. With `VT_TEST_TUIS=1`, it also runs less, Vim, and tmux from the Nix development shell. Screenshots and measurements are written to `target/tmp/vulkanterm-e2e/`. The [test guide](docs/e2e.md), [design notes](docs/design-ux.md), [settings comparison](docs/metalterm-config.md), and [Vulkan backend notes](docs/vulkan-backend.md) are in Portuguese.
 
 ## Credits
 

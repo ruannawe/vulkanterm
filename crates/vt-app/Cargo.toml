@@ -36,3 +36,4 @@ e2e = []
 png = "0.18"
 serde_json = "1"
 vt100 = "0.16"
+wayland-protocols-misc = { version = "0.3", features = ["client"] }

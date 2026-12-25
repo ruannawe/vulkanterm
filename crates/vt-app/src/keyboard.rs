@@ -207,7 +207,10 @@ impl SeatHandler for AppState {
                     }
                 }),
             ) {
-                Ok(keyboard) => self.keyboard = Some((seat, keyboard)),
+                Ok(keyboard) => {
+                    self.ime.attach(&seat, qh);
+                    self.keyboard = Some((seat, keyboard))
+                }
                 Err(err) => tracing::error!("keyboard unavailable: {err}"),
             }
         }
@@ -225,6 +228,8 @@ impl SeatHandler for AppState {
         }
         if cap == Capability::Keyboard && self.keyboard.as_ref().is_some_and(|(s, _)| s == &seat) {
             self.clipboard.device = None;
+            self.ime.detach();
+            self.invalidate_grid();
             let (_, kb) = self.keyboard.take().unwrap();
             if kb.version() >= 3 {
                 kb.release();

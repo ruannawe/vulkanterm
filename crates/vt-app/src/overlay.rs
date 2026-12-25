@@ -117,7 +117,7 @@ impl AppState {
         self.active.overlay.query.extend(
             text.chars()
                 .filter(|c| !c.is_control())
-                .take(512usize.saturating_sub(self.active.overlay.query.len())),
+                .take(512usize.saturating_sub(self.active.overlay.query.chars().count())),
         );
         self.refresh_overlay();
     }

@@ -8,6 +8,14 @@ Use o comando do [README](../README.md#development-and-testing). Fora do Nix, in
 
 A execução normal de `cargo test` dispensa o compositor. A opção `--features e2e` compila a instrumentação e `--ignored` seleciona os testes gráficos. Use `--test-threads=1` para evitar que o teste de redimensionamento interfira nas medidas de desempenho. Apenas o processo criado pelo teste recebe `VT_E2E_REDRAWS` para forçar os redesenhos.
 
+## Composição de texto no Wayland
+
+Execute `nix-shell --run 'cargo test --locked --release -p vulkanterm --test ime -- --ignored --nocapture'`. O [teste em Rust](../crates/vt-app/tests/ime.rs) abre o Sway sem monitor físico com GLES2, diretório de execução privado e teclado virtual via wtype. Um método de entrada de teste usa `input-method-v2` para conversar com o VulkanTerm por meio do compositor e de `text-input-v3`. A aplicação roda sem instrumentação.
+
+O cenário inicia uma composição no terminal e muda o foco antes de confirmar. Na busca, na paleta e na renomeação, confere que a prévia de `に` deixa o campo vazio, confirma `ação` e substitui os três bytes finais por `úcar`. Ao voltar ao shell, combina uma confirmação em português e japonês com teclas mortas de til e acento agudo. O arquivo gravado pelo shell deve conter exatamente `ação日本ãé`.
+
+O teste verifica o texto transmitido. A aparência da janela de candidatos com IBus ou Fcitx5, o teclado ABNT2 físico e o alinhamento em escalas fracionárias ainda precisam de conferência manual.
+
 ## Redimensionamento durante a saída
 
 O cenário `resize_during_output` usa o Weston em modo desktop. O aplicativo começa com 464 × 326 pixels lógicos e uma grade de 48 colunas e 14 linhas. O teste seleciona a primeira linha do histórico e mantém o mesmo processo em primeiro plano enquanto o Weston alterna dez vezes entre os estados de janela normal e maximizada.

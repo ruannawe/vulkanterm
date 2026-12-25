@@ -489,9 +489,19 @@ impl AppState {
                 self.effects
                     .draw(&mut particles, view, grid.scale, self.motion.duration, now);
             }
-            if focused && !pane.exited && !screen.hide_cursor() && screen.scrollback() == 0 {
+            if focused && !pane.exited {
                 let (r, c) = screen.cursor_position();
-                cursor = Some(origin(r, c.min(area.w - 1)));
+                let point = origin(r, c.min(area.w - 1));
+                let logical = |n: i32| (n as f32 / grid.scale).round() as i32;
+                self.ime.rect = Some([
+                    logical(point.0),
+                    logical(point.1),
+                    logical(grid.width.into()).max(1),
+                    logical(grid.height.into()).max(1),
+                ]);
+                if !screen.hide_cursor() && screen.scrollback() == 0 {
+                    cursor = Some(point);
+                }
             }
         }
         let screen = self.active.session.as_ref().unwrap().screen();
