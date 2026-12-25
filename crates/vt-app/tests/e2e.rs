@@ -391,6 +391,8 @@ line_height = 1.4
     marker("rejected invalid shell.scrollback");
     save("[shell]\nscrollback=50000");
     marker("reload 50000");
+    writeln!(app.0.stdin.as_mut().unwrap(), "@probe:select-history").unwrap();
+    marker("history selection verified");
     writeln!(app.0.stdin.as_mut().unwrap(), "@probe:top").unwrap();
     marker("deep history");
     writeln!(app.0.stdin.as_mut().unwrap(), "@probe:bottom").unwrap();

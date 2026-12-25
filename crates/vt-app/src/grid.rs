@@ -421,7 +421,10 @@ impl AppState {
                         fg = Some([10, 20, 30]);
                         bg = Some(role(5, [247, 192, 88]));
                     }
-                    if pane.selection.contains((r, c)) {
+                    if pane
+                        .selection
+                        .contains((screen.viewport_index() + usize::from(r), c))
+                    {
                         fg = Some(rgb(self.foreground));
                         bg = Some(if theme.is_some() {
                             crate::chrome::mix(rgb(self.background), role(3, [255, 180, 110]), 0.28)

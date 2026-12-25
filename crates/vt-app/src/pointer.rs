@@ -9,7 +9,8 @@ use smithay_client_toolkit::{
 };
 use wayland_client::{protocol::wl_pointer::WlPointer, Connection, QueueHandle};
 
-type Position = (u16, u16);
+// Row numbers span the entire retained buffer, independent of the viewport.
+type Position = (usize, u16);
 
 #[derive(Default)]
 pub struct Selection {
@@ -25,33 +26,35 @@ impl Selection {
         key: smithay_client_toolkit::seat::keyboard::Keysym,
     ) {
         use smithay_client_toolkit::seat::keyboard::Keysym;
-        let (rows, cols) = s.size();
+        let (_, cols) = s.size();
+        let rows = s.retained_rows();
         let (r, c) = s.cursor_position();
         let a = self
             .anchor
             .or_else(|| self.range.map(|r| r.0))
-            .unwrap_or((r, c.min(cols - 1)));
+            .unwrap_or((s.viewport_index() + usize::from(r), c.min(cols - 1)));
         let mut pos = self
             .range
             .map_or(a, |(lo, hi)| if a == lo { hi } else { lo });
         match key {
             Keysym::Left => pos.1 = pos.1.saturating_sub(1),
             Keysym::Right => pos.1 = (pos.1 + 1).min(cols - 1),
-            Keysym::Up => pos.0 = pos.0.saturating_sub(1),
-            _ => pos.0 = (pos.0 + 1).min(rows - 1),
+            Keysym::Up => pos.0 = pos.0.saturating_sub(1).max(*rows.start()),
+            _ => pos.0 = (pos.0 + 1).min(*rows.end()),
         }
         self.keyboard = true;
         self.anchor = Some(a);
         self.extend(pos);
     }
-    pub fn shift(&mut self, before: usize, screen: &vt_shell::Screen) {
-        let delta = before.wrapping_sub(screen.viewport_index()) as isize;
-        let adjust = |(r, c): Position| {
-            let row = (r as usize).checked_add_signed(delta)?;
-            (row < screen.size().0 as usize).then_some((row as u16, c))
-        };
-        self.anchor = self.anchor.and_then(adjust);
-        self.range = self.range.and_then(|(a, b)| Some((adjust(a)?, adjust(b)?)));
+    pub fn prune(&mut self, screen: &vt_shell::Screen) {
+        let rows = screen.retained_rows();
+        if self.anchor.is_some_and(|a| !rows.contains(&a.0))
+            || self
+                .range
+                .is_some_and(|(a, b)| !rows.contains(&a.0) || !rows.contains(&b.0))
+        {
+            *self = Self::default();
+        }
     }
     pub fn resize(
         &mut self,
@@ -74,13 +77,8 @@ impl Selection {
     }
 
     pub fn text(&self, screen: &vt_shell::Screen) -> Option<String> {
-        let ((r, c), (end, last)) = self.range?;
-        let width = if screen.cell(end, last)?.is_wide() {
-            2
-        } else {
-            1
-        };
-        Some(screen.contents_between(r, c, end, (last + width).min(screen.size().1)))
+        let (a, b) = self.range?;
+        screen.selection_text(a, b)
     }
 
     fn extend(&mut self, pos: Position) -> bool {
@@ -127,10 +125,8 @@ impl AppState {
             return;
         };
         let before = session.screen().scrollback();
-        let top = session.screen().viewport_index();
         session.scroll(delta);
         if before != session.screen().scrollback() {
-            self.active.selection.shift(top, session.screen());
             self.invalidate_grid();
         }
     }
@@ -370,6 +366,7 @@ impl AppState {
             let _ = self.active.session.as_mut().unwrap().send(&bytes);
             return;
         }
+        let mark = (screen.viewport_index() + usize::from(pos.0), pos.1);
         match kind {
             Press {
                 button: BTN_LEFT,
@@ -380,7 +377,7 @@ impl AppState {
                     if let Some((a, _)) = self.active.selection.range {
                         self.active.selection.keyboard = false;
                         self.active.selection.anchor = Some(a);
-                        self.active.selection.extend(pos);
+                        self.active.selection.extend(mark);
                         self.invalidate_grid();
                         return;
                     }
@@ -411,21 +408,21 @@ impl AppState {
                     self.active.selection = Selection {
                         anchor: None,
                         keyboard: false,
-                        range: Some(((r, a), (r, b))),
+                        range: Some(((mark.0, a), (mark.0, b))),
                     };
                     self.invalidate_grid();
                     return;
                 }
                 self.clear_selection();
-                self.active.selection.anchor = Some(pos);
+                self.active.selection.anchor = Some(mark);
             }
             Motion { .. }
             | Release {
                 button: BTN_LEFT, ..
             } if !self.active.selection.keyboard && self.active.selection.anchor.is_some() => {
-                if (self.active.selection.anchor != Some(pos)
+                if (self.active.selection.anchor != Some(mark)
                     || self.active.selection.range.is_some())
-                    && self.active.selection.extend(pos)
+                    && self.active.selection.extend(mark)
                 {
                     self.invalidate_grid();
                 }
@@ -530,15 +527,36 @@ mod tests {
             keyboard: false,
             range: Some(((1, 0), (1, 0))),
         };
-        let top = p.screen().viewport_index();
         p.process(b"\r\nd");
-        sel.shift(top, p.screen());
+        sel.prune(p.screen());
         assert_eq!(sel.text(p.screen()).as_deref(), Some("b"));
-        let top = p.screen().viewport_index();
         p.screen_mut().set_scrollback(1);
-        sel.shift(top, p.screen());
+        sel.prune(p.screen());
         assert!(sel.contains((1, 0)));
     }
+    #[test]
+    fn selection_survives_scrolling_until_history_is_evicted() {
+        let mut p = vt100::Parser::new(2, 8, 3);
+        p.process(b"one\r\ntwo\r\nthree\r\nfour");
+        let mut sel = Selection {
+            anchor: Some((3, 3)),
+            ..Default::default()
+        };
+        p.screen_mut().set_scrollback(2);
+        sel.extend((0, 1));
+        for offset in [0, 1, 2] {
+            p.screen_mut().set_scrollback(offset);
+            assert_eq!(sel.text(p.screen()).unwrap(), "ne\ntwo\nthree\nfour");
+            assert_eq!(p.screen().scrollback(), offset);
+        }
+        p.process(b"\r\nfive");
+        sel.prune(p.screen());
+        assert!(sel.range.is_some());
+        p.process(b"\r\nsix");
+        sel.prune(p.screen());
+        assert!(sel.range.is_none());
+    }
+
     #[test]
     fn reverse_drag_preserves_wrapping_and_wide_characters() {
         let mut parser = vt100::Parser::new(4, 5, 0);

@@ -91,6 +91,39 @@ impl Screen {
         self.grid().shifted.wrapping_sub(self.scrollback())
     }
 
+    /// Inclusive row indices, including scrollback and the live screen.
+    pub fn retained_rows(&self) -> std::ops::RangeInclusive<usize> {
+        let grid = self.grid();
+        grid.first_retained()..=grid.shifted + usize::from(self.size().0) - 1
+    }
+
+    /// Copy inclusive selection endpoints without moving the viewport.
+    pub fn selection_text(&self, start: (usize, u16), end: (usize, u16)) -> Option<String> {
+        let cols = self.size().1;
+        if start > end || start.1 >= cols || end.1 >= cols {
+            return None;
+        }
+        let mut text = String::new();
+        for i in start.0..=end.0 {
+            let row = self.grid().retained_row(i)?;
+            let mut left = if i == start.0 { start.1 } else { 0 };
+            if left > 0 && row.get(left)?.is_wide_continuation() {
+                left -= 1;
+            }
+            let right = if i == end.0 {
+                let width = if row.get(end.1)?.is_wide() { 2 } else { 1 };
+                end.1.saturating_add(width).min(cols)
+            } else {
+                cols
+            };
+            row.write_contents(&mut text, left, right - left, false);
+            if i != end.0 && !row.wrapped() {
+                text.push('\n');
+            }
+        }
+        Some(text)
+    }
+
     /// SGR mouse coordinates in pixels (DECSET 1016).
     pub fn pixel_mouse(&self) -> bool {
         self.modes & 32 != 0
@@ -155,8 +188,8 @@ impl Screen {
         self.grid_mut().jump_prompt(older);
     }
 
-    /// Resize the primary grid with line wrapping and map visible selection endpoints.
-    pub fn reflow(&mut self, rows: u16, cols: u16, marks: &mut [Option<(u16,u16)>]) {
+    /// Resize the primary grid with line wrapping and map retained buffer endpoints.
+    pub fn reflow(&mut self, rows: u16, cols: u16, marks: &mut [Option<(usize,u16)>]) {
         let size = crate::grid::Size { rows, cols };
         if self.alternate_screen() {
             marks.fill(None);

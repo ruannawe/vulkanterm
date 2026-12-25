@@ -28,8 +28,20 @@ impl Grid {
         self.scrollback_offset = self.scrollback_offset.min(limit);
     }
 
-    // Map viewport-relative marks through the same packing pass as the cursor.
-    pub(crate) fn reflow(&mut self, size: Size, marks: &mut [Option<(u16, u16)>]) {
+    pub(crate) fn first_retained(&self) -> usize {
+        self.shifted - self.scrollback.len()
+    }
+
+    pub(crate) fn retained_row(&self, index: usize) -> Option<&Row> {
+        if index < self.shifted {
+            self.scrollback.get(index.checked_sub(self.first_retained())?)
+        } else {
+            self.rows.get(index - self.shifted)
+        }
+    }
+
+    // Map buffer-relative marks through the same packing pass as the cursor.
+    pub(crate) fn reflow(&mut self, size: Size, marks: &mut [Option<(usize, u16)>]) {
         if self.size == size {
             return;
         }
@@ -47,7 +59,8 @@ impl Grid {
         targets.extend(
             marks
                 .iter()
-                .map(|m| m.map_or((usize::MAX, 0), |(r, c)| (old_top + usize::from(r), c))),
+                .map(|m| m.and_then(|(r, c)| r.checked_sub(self.first_retained()).map(|i| (i, c)))
+                    .unwrap_or((usize::MAX, 0))),
         );
         let mut mapped = vec![None; targets.len()];
         let blank = Cell::new();
@@ -146,15 +159,11 @@ impl Grid {
                 .saturating_sub(mapped[2].unwrap_or_default().0)
                 .min(split);
         }
-        let top = base - self.scrollback_offset;
+        // Repacking assigns new indices, including rows above and below the viewport.
+        self.shifted = base;
         for (dest, src) in marks.iter_mut().zip(&mapped[3..]) {
-            *dest = src.and_then(|(r, c)| {
-                if r >= top && r - top < height {
-                    Some(((r - top) as u16, c.min(size.cols - 1)))
-                } else {
-                    None
-                }
-            });
+            *dest = src.filter(|&(r, _)| r >= dropped)
+                .map(|(r, c)| (r, c.min(size.cols - 1)));
         }
         self.size = size;
         self.scroll_bottom = size.rows - 1;

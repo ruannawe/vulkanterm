@@ -304,7 +304,7 @@ impl Session {
         &mut self,
         rows: u16,
         cols: u16,
-        marks: &mut [Option<(u16, u16)>],
+        marks: &mut [Option<(usize, u16)>],
     ) -> io::Result<()> {
         let next = size(rows, cols);
         if self.screen().size() != (next.rows, next.cols) {
@@ -433,6 +433,26 @@ mod tests {
         assert_eq!(p.screen().scrollback(), 0);
         assert!(p.screen().contents().contains("9999"));
     }
+    #[test]
+    fn reflow_tracks_both_ends_outside_viewport() {
+        let mut p = vt100::Parser::new(2, 10, 30);
+        p.process("start界abc\r\nsecond\r\nthird\r\nlast界".as_bytes());
+        p.screen_mut().set_scrollback(1);
+        let mut marks = [Some((0, 2)), Some((3, 4))];
+        for cols in [4, 15, 3, 10] {
+            p.screen_mut().reflow(2, cols, &mut marks);
+            let text = p
+                .screen()
+                .selection_text(marks[0].unwrap(), marks[1].unwrap());
+            assert_eq!(text.as_deref(), Some("art界abc\nsecond\nthird\nlast界"));
+        }
+        p.screen_mut().limit_history(0);
+        assert!(p
+            .screen()
+            .selection_text(marks[0].unwrap(), marks[1].unwrap())
+            .is_none());
+    }
+
     #[test]
     fn prompt_marks_survive_reflow() {
         let mut p = vt100::Parser::new_with_callbacks(3, 20, 100, Hooks::default());

@@ -284,7 +284,6 @@ impl AppState {
                         let Some(s) = pane.session.as_mut() else {
                             return;
                         };
-                        let top = s.screen().viewport_index();
                         let alt = s.screen().alternate_screen();
                         let old = s.status().prompts;
                         s.process(&chunk);
@@ -312,7 +311,7 @@ impl AppState {
                         if alt != s.screen().alternate_screen() {
                             pane.selection = Default::default();
                         } else {
-                            pane.selection.shift(top, s.screen())
+                            pane.selection.prune(s.screen())
                         }
                         if !focused {
                             if let Some(t) = state.ws.tabs.iter_mut().find(|t| {

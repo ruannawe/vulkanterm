@@ -58,7 +58,7 @@ Bash, Zsh, and Fish have built-in session integrations. Nushell uses its native 
 | Ctrl+Shift+= | Equalize splits. Drag a divider to resize and press Esc to cancel |
 | Ctrl+Shift+W | Close the focused pane. If prompted, press Enter to confirm or Esc to cancel |
 
-Drag to select, double-click a word, or triple-click a line. Shift+click and Shift+Arrow extend a selection. Hold Shift to select when a terminal application captures the mouse. Ctrl+click opens HTTP(S) links with `xdg-open`.
+Drag to select, double-click a word, or triple-click a line. Scroll while dragging to select across multiple screens. On the main grid, selections follow text as it wraps on resize. If either endpoint falls out of retained history, the selection clears. Shift+click and Shift+Arrow extend a selection. Hold Shift to select when a terminal application captures the mouse. Ctrl+click opens HTTP(S) links with `xdg-open`.
 
 Ctrl+C and Ctrl+D reach the running program. Ctrl+D at an empty prompt can exit the shell. Paste accepts up to 1 MiB of UTF-8 text and converts line breaks and tabs to spaces unless the application enables bracketed paste.
 

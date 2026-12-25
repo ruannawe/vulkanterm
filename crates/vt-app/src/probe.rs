@@ -305,6 +305,63 @@ impl crate::AppState {
                 eprintln!("palette live");
             }
 
+            "select-history" => {
+                // A config reload can change the font before the next frame.
+                self.prepare_grid().unwrap();
+                let serial = self.probe.as_ref().unwrap().enter_serial.unwrap();
+                let last: usize = self
+                    .active
+                    .session
+                    .as_ref()
+                    .unwrap()
+                    .screen()
+                    .contents()
+                    .lines()
+                    .next()
+                    .unwrap()
+                    .trim()
+                    .parse()
+                    .unwrap();
+                self.pointer_event(
+                    (65., 54.),
+                    &Event::Press {
+                        time: 500,
+                        button: BTN_LEFT,
+                        serial,
+                    },
+                );
+                self.scroll_history(45);
+                self.pointer_event((18., 54.), &Event::Motion { time: 501 });
+                self.pointer_event(
+                    (18., 54.),
+                    &Event::Release {
+                        time: 502,
+                        button: BTN_LEFT,
+                        serial,
+                    },
+                );
+                let expected = (last - 45..=last)
+                    .map(|i| i.to_string())
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                for delta in [-22, isize::MIN] {
+                    self.scroll_history(delta);
+                    let screen = self.active.session.as_ref().unwrap().screen();
+                    assert_eq!(self.active.selection.text(screen).unwrap(), expected);
+                }
+                let session = self.active.session.as_mut().unwrap();
+                let (rows, cols) = session.screen().size();
+                for width in [cols / 2, cols] {
+                    self.active.selection.resize(session, rows, width).unwrap();
+                    assert_eq!(
+                        self.active.selection.text(session.screen()).unwrap(),
+                        expected
+                    );
+                }
+                self.copy_selection(serial);
+                self.clear_selection();
+                eprintln!("history selection verified");
+            }
             "top" => {
                 self.scroll_history(isize::MAX);
                 assert!(self.active.session.as_ref().unwrap().screen().scrollback() > 9900);

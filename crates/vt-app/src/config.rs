@@ -340,6 +340,7 @@ pub fn watch(app: &super::AppState) -> Result<(), Box<dyn std::error::Error>> {
                             {
                                 if let Some(session) = &mut pane.session {
                                     session.limit_history(c.shell.scrollback);
+                                    pane.selection.prune(session.screen());
                                 }
                             }
                             if c.shell.git_status != state.shell.git_status {
