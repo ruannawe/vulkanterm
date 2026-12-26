@@ -734,7 +734,7 @@ impl AppState {
         ui.rect([0, header - 1, w, 1], 0, ui.line, 255);
         let tabs = Tabs::layout(self);
         if tabs.count == 0 && self.frame.client {
-            let status = self.active.session.as_ref().unwrap().status();
+            let status = self.active.session.as_ref().unwrap().display_status();
             let title = if status.title.is_empty() {
                 &self.title
             } else {
@@ -774,7 +774,7 @@ impl AppState {
             } else {
                 &self.ws.hidden[&pane_id]
             };
-            let tab_status = tab_pane.session.as_ref().unwrap().status();
+            let tab_status = tab_pane.session.as_ref().unwrap().display_status();
             let fallback = if !tab_status.title.is_empty() {
                 tab_status.title.clone()
             } else {
@@ -815,7 +815,7 @@ impl AppState {
                 &self.ws.hidden[&id]
             };
             let s = pane.session.as_ref().unwrap();
-            let status = s.status();
+            let status = s.display_status();
             let view = grid.view(raw, s, self.window_pixels());
             let logical = |n: i32| (n as f32 / grid.scale).round() as i32;
             let [left, _, end, h] = view.bounds.map(logical);
@@ -825,11 +825,11 @@ impl AppState {
                 ui.dim = mix(bg, fg, 0.38);
             }
             for r in 0..view.area.h {
-                if let Some((ok, ms)) = s.screen().prompt_result(r) {
+                if let Some((ok, ms)) = s.display_screen().prompt_result(r) {
                     if ms >= 1000
                         && view.area.w > 16
                         && (view.area.w - 14..view.area.w).all(|c| {
-                            s.screen()
+                            s.display_screen()
                                 .cell(r, c)
                                 .is_none_or(|cell| !cell.has_contents())
                         })
@@ -875,7 +875,7 @@ impl AppState {
                         .into_owned();
                 }
             }
-            let screen = s.screen();
+            let screen = s.display_screen();
             let message = if pane.exited {
                 "Session ended · Ctrl+Shift+W".into()
             } else if screen.scrollback() > 0 {

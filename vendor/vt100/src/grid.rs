@@ -35,6 +35,19 @@ impl Grid {
         }
     }
 
+    // A presentation snapshot needs only visible history and the live rows
+    // (including the prompt pinned below scrollback).
+    pub(crate) fn presentation_snapshot(&self) -> Self {
+        let mut copy = Self::new(self.size, 0);
+        copy.rows.clone_from(&self.rows);
+        copy.pos = self.pos;
+        let count = self.scrollback_offset.min(self.rows.len());
+        copy.scrollback.extend(self.visible_rows().take(count).cloned());
+        copy.scrollback_offset = count;
+        copy.shifted = self.shifted.wrapping_sub(self.scrollback_offset - count);
+        copy
+    }
+
     pub fn allocate_rows(&mut self) {
         if self.rows.is_empty() {
             self.rows.extend(

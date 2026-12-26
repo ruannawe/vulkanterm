@@ -77,7 +77,10 @@ impl<CB: crate::callbacks::Callbacks> vte::Perform for WrappedScreen<CB> {
                     self.screen.lf();
                 }
                 b'M' => self.screen.ri(),
-                b'c' => self.screen.ris(),
+                b'c' => {
+                    self.callbacks.synchronized_output(&self.screen, false);
+                    self.screen.ris();
+                }
                 b'g' => self.callbacks.visual_bell(&mut self.screen),
                 _ => {
                     self.callbacks.unhandled_escape(
@@ -98,6 +101,11 @@ impl<CB: crate::callbacks::Callbacks> vte::Perform for WrappedScreen<CB> {
         _ignore: bool,
         c: char,
     ) {
+        if intermediates == b"?" && matches!(c, 'h' | 'l')
+            && params.iter().any(|p| p == [2026])
+        {
+            self.callbacks.synchronized_output(&self.screen, c == 'h');
+        }
         let unhandled = |screen: &mut crate::screen::Screen| {
             self.callbacks.unhandled_csi(
                 screen,
@@ -191,6 +199,7 @@ impl<CB: crate::callbacks::Callbacks> vte::Perform for WrappedScreen<CB> {
                 }
             },
             Some(b'!') if c == 'p' && intermediates.len() == 1 => {
+                self.callbacks.synchronized_output(&self.screen, false);
                 self.screen.reset_alternate_scroll();
             }
             Some(i) => {

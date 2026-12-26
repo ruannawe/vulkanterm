@@ -6,7 +6,7 @@ O escopo é reproduzir o [Metalterm 0.2.1 na revisão 6a4306a](https://github.co
 
 | Área | Próximo resultado verificável |
 |---|---|
-| Terminal | Validar saída sincronizada e conferir candidatos com IBus ou Fcitx5. |
+| Terminal | Validar o protocolo de teclado Kitty e conferir candidatos com IBus ou Fcitx5. |
 | Sessão | Editar comandos multilinha na entrada fixa, recuperar o histórico do zsh e comparar cursor, exclusão e rodapé com os [três vídeos](referencia-visual.md). |
 | Abas e painéis | Completar menus e lista de abas, mover uma aba entre janelas mantendo a sessão e restaurar layouts com shells novos. |
 | Preferências | Abrir uma janela própria, restaurar padrões e importar temas. Conferir os [40 campos](metalterm-config.md) e registrar diferenças de plataforma. |
@@ -44,7 +44,7 @@ Seguimos o [modelo de configurações do Metalterm](https://github.com/pioner92/
 |---|---|---|
 | C01 | Parcial | O `settings.toml` usa os nomes da referência nos 22 campos em comum e migra os quatro nomes antigos na gravação. Seguir o [mapa de configurações](metalterm-config.md) para os outros 18 campos. Abrir o exemplo atual sem alterar a aparência, recarregar após salvamento atômico, apontar o campo inválido, preservar o último valor válido e manter o mesmo PID do shell. |
 | T01 | Parcial | Após C01, tornar o histórico ajustável de 0 a 50.000 linhas, com 10.000 como alvo para instalações novas. Estreitar e alargar a janela durante `seq 10000` e texto longo com CJK. Preservar linhas lógicas, posição de leitura, cursor, seleção e tamanho informado por `stty size`. Medir memória com 0, 10 mil e 50 mil. |
-| T02 | Parcial | Validar tela principal/alternativa, regiões de rolagem, reset, saída sincronizada, respostas a consultas de cursor e modos, títulos OSC 0/1/2. O [E2E de cores](e2e.md#cores-osc) cobre OSC 4/10/11/12 e restauração por painel. O E2E cobre Vim, less, tmux e SSH com e sem a entrada de terminfo. O [vttest em 80 colunas](e2e.md#controle-do-cursor-com-vttest) cobre movimentos, alinhamento, DSR e atributos primários. Falta verificar a troca para 132 colunas. |
+| T02 | Parcial | Validar tela principal/alternativa, regiões de rolagem, reset, respostas a consultas de cursor e modos, títulos OSC 0/1/2. O [E2E de saída sincronizada](e2e.md#saída-sincronizada) cobre DECSET 2026, consulta do modo e liberação após 150 ms. O [E2E de cores](e2e.md#cores-osc) cobre OSC 4/10/11/12 e restauração por painel. O E2E cobre Vim, less, tmux e SSH com e sem a entrada de terminfo. O [vttest em 80 colunas](e2e.md#controle-do-cursor-com-vttest) cobre movimentos, alinhamento, DSR e atributos primários. Falta verificar a troca para 132 colunas. |
 | T03 | Parcial | Medir células pela fonte, suportar fallback, negrito, itálico, decorações, grafemas combinados, emoji ZWJ e largura dupla. Exercitar o limite do atlas sem perder glifos, inclusive após zoom e troca de monitor. |
 | T04 | Parcial | Encaminhar mouse DECSET 1000/1002/1003, SGR 1006 e coordenadas em pixels 1016 quando solicitadas. Cobrir teclado Kitty, layouts internacionais, teclas mortas, IME e composição CJK. Encaminhar Ctrl+Enter à aplicação e testar atalhos Ctrl em layouts não latinos. Ao sair da TUI, restaurar seleção e rolagem locais. |
 | T05 | Parcial | Completar seleção por palavra, linha, Shift+clique, Shift+setas, selecionar tudo, ir à seleção, topo/fim e menu contextual. Manter seleção estável durante saída e rolagem. Copiar texto de linhas quebradas sem anotações visuais. |

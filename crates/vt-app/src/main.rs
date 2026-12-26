@@ -217,6 +217,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         frame_callback_pending: false,
         #[cfg(feature = "e2e")]
         probe: probe::Probe::from_env(),
+        next_sync: None,
         exit: false,
     };
 
@@ -228,7 +229,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     while !app.exit {
         // Sleep until Wayland, a repeat timer or the PTY wakes us up.
-        event_loop.dispatch(None, &mut app)?;
+        let timeout = app
+            .next_sync
+            .map(|t| t.saturating_duration_since(std::time::Instant::now()));
+        event_loop.dispatch(timeout, &mut app)?;
+        app.expire_sync();
 
         if !app.exit {
             app.render_if_needed();
@@ -311,6 +316,7 @@ struct AppState {
     frame_callback_pending: bool,
     #[cfg(feature = "e2e")]
     probe: Option<probe::Probe>,
+    next_sync: Option<std::time::Instant>,
     exit: bool,
 }
 
@@ -382,6 +388,33 @@ impl AppState {
                 self.exit = true;
                 false
             }
+        }
+    }
+
+    // No polling while idle. A closed block may leave one harmless wakeup.
+    fn expire_sync(&mut self) {
+        let Some(deadline) = self.next_sync else {
+            return;
+        };
+        let now = std::time::Instant::now();
+        if now < deadline {
+            return;
+        }
+        self.next_sync = None;
+        let mut changed = false;
+        for pane in std::iter::once(&mut self.active).chain(self.ws.hidden.values_mut()) {
+            let Some(s) = &mut pane.session else { continue };
+            if let Some(until) = s.sync_deadline() {
+                if now >= until {
+                    s.end_sync();
+                    changed = true;
+                } else {
+                    self.next_sync = Some(self.next_sync.map_or(until, |old| old.min(until)));
+                }
+            }
+        }
+        if changed {
+            self.invalidate_grid();
         }
     }
 

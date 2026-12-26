@@ -6,10 +6,12 @@ OSC 133 metadata also stores the input column and optional exit status and durat
 
 Selection and reflow marks use retained row indices (usize) and cell columns (u16). Add the visible row to Screen::viewport_index() to obtain its index. Screen::selection_text reads inclusive endpoints without moving the viewport. Reflow remaps those indices and discards evicted marks. Screen::content_end_row bounds Select All at the last occupied row or cursor. Screen::clear_buffer retains the primary cursor row and leaves alternate screens untouched.
 
-DEC private mode 1007 defaults to enabled. DECSET and DECRST toggle it, and both RIS and DECSTR restore this specific default. The DECSTR handler only resets alternate scroll. vt-shell answers the corresponding DECRQM query. vt-app translates wheel steps to cursor keys on the alternate screen when mouse reporting is inactive.
+DEC private mode 1007 defaults to enabled. DECSET and DECRST toggle it, and both RIS and DECSTR restore this specific default. DECSTR also ends synchronized output. vt-shell answers the corresponding DECRQM query. vt-app translates wheel steps to cursor keys on the alternate screen when mouse reporting is inactive.
 
 Wide characters that wrap one column early after occupied cells preserve the logical line during copy and reflow. In a single-row pane the previous row is already in scrollback when wrapping, so the wrap flag is recorded there if retained. The vt-shell tests cover both cases during resize.
 
 The vttest regression covers HVP, IND, NEL and DECALN. Cursor reports account for the active origin and clamp pending wrap to the last column. Changing scrolling margins homes the cursor according to origin mode. Backspace and cursor left cancel pending wrap before moving.
 
 The OSC color callback forwards BEL versus ST termination to vt-shell so replies use the same terminator. The default callback delegates to unhandled_osc. Each PTY owns its color overrides outside the screen model.
+
+DECSET and DECRST 2026 notify the host through Callbacks::synchronized_output. RIS and DECSTR also end a block. Screen::presentation_snapshot copies the active grid and the visible portion of scrollback for rendering. vt-shell owns the frozen presentation and the 150 ms deadline. The live parser continues handling output and answering queries.

@@ -87,6 +87,26 @@ impl Screen {
         }
     }
 
+    /// Read-only presentation state for the active grid, without hidden history.
+    pub fn presentation_snapshot(&self) -> Self {
+        let visible = self.grid().presentation_snapshot();
+        let empty = crate::grid::Grid::new(self.grid().size(), 0);
+        let (grid, alternate_grid) = if self.alternate_screen() {
+            (empty, visible)
+        } else {
+            (visible, empty)
+        };
+        Self {
+            grid, alternate_grid,
+            attrs: self.attrs,
+            saved_attrs: self.saved_attrs,
+            modes: self.modes,
+            link: self.link.clone(),
+            mouse_protocol_mode: self.mouse_protocol_mode,
+            mouse_protocol_encoding: self.mouse_protocol_encoding,
+        }
+    }
+
     /// Index of the first visible row, for tracking selections across scrolling.
     pub fn viewport_index(&self) -> usize {
         self.grid().shifted.wrapping_sub(self.scrollback())

@@ -929,3 +929,68 @@ fn vttest_reports_and_cursor() {
     assert_eq!(controls.matches("A B C D E F G H I").count(), 4);
     assert_eq!(zeros.split('|').nth(3), Some("This is a correct sentence"));
 }
+
+#[test]
+#[ignore = "requires Weston and Vulkan"]
+fn synchronized_output() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("vulkanterm-sync");
+    fs::create_dir_all(&out).unwrap();
+    let _weston = start_weston(root, &out, "--shell=kiosk");
+    // With no animation callbacks, recovery must wake a sleeping event loop.
+    fs::create_dir(root.join("vulkanterm")).unwrap();
+    fs::write(
+        root.join("vulkanterm/settings.toml"),
+        "[motion]\nreduce_motion='on'\n",
+    )
+    .unwrap();
+    // Wait for the driver at each stage, including the abandoned block.
+    // No additional PTY traffic may be needed to release that frame.
+    fs::write(root.join("sync.sh"),r#"set -e
+saved=$(stty -g)
+trap 'stty "$saved"' EXIT
+stty raw -echo
+printf '\033[?1h\033[2J\033[H\033]11;#123456\007SYNC_BASE\033[?2026h\033[HSYNC_PARTIAL\033]11;#ff0000\007'
+printf '\033[?2026$p\033[6n'
+timeout --foreground 3 dd bs=1 count=18 of=active 2>/dev/null
+stty "$saved" -echo
+read -r step
+printf '\033[2J\033[HSYNC_FINAL\033[?2026l'
+read -r step
+printf '\033[2J\033[H\033]11;#123456\007SYNC_BASE\033[?2026h\033[HSYNC_TIMEOUT\033]11;#ff0000\007'
+read -r step
+stty raw -echo
+printf '\033[?2026$p'
+timeout --foreground 3 dd bs=1 count=11 of=expired 2>/dev/null
+printf '\033[2J\033[HSYNC_EXIT\r\n'
+"#).unwrap();
+    let mut app = start_app(root, &out, 0);
+    let mut input = app.0.stdin.take().unwrap();
+    writeln!(input, "sh sync.sh").unwrap();
+    wait_frame(&mut app, &out, "held SYNC_PARTIAL");
+    wait_for("live queries", || {
+        fs::read(root.join("active")).is_ok_and(|v| v == b"\x1b[?2026;1$y\x1b[1;13R")
+    });
+    writeln!(input).unwrap();
+    wait_frame(&mut app, &out, "pty SYNC_FINAL");
+    let start = Instant::now();
+    writeln!(input).unwrap();
+    wait_frame(&mut app, &out, "held SYNC_TIMEOUT");
+    wait_frame(&mut app, &out, "pty SYNC_TIMEOUT");
+    let elapsed = start.elapsed();
+    assert!(
+        (Duration::from_millis(150)..Duration::from_secs(2)).contains(&elapsed),
+        "{elapsed:?}"
+    );
+    eprintln!("Synchronized output recovery including frame presentation took {elapsed:?}");
+    writeln!(input).unwrap();
+    wait_frame(&mut app, &out, "pty SYNC_EXIT");
+    assert_eq!(fs::read(root.join("expired")).unwrap(), b"\x1b[?2026;2$y");
+    assert!(!fs::read_to_string(out.join("frames.log"))
+        .unwrap()
+        .contains("pty SYNC_PARTIAL"));
+    writeln!(input, "exit").unwrap();
+    wait_for("sync shell exit", || app.0.try_wait().unwrap().is_some());
+    assert!(app.0.wait().unwrap().success());
+}

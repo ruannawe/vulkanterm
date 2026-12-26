@@ -19,6 +19,7 @@ pub enum OscEvent {
 }
 
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
+use std::time::{Duration, Instant};
 use std::{
     io::{self, Read, Write},
     sync::{
@@ -28,15 +29,25 @@ use std::{
     thread,
 };
 pub use vt100::{Color, MouseProtocolEncoding, MouseProtocolMode, Screen};
+
+const SYNC_TIMEOUT: Duration = Duration::from_millis(150);
+struct Presentation {
+    until: Instant,
+    screen: Screen,
+    colors: Colors,
+    status: Status,
+}
+
 #[derive(Default)]
 struct Hooks {
+    held: Option<Box<Presentation>>,
     colors: Colors,
     title: Option<String>,
     replies: Vec<u8>,
     status: Status,
     started: Option<std::time::Instant>,
 }
-#[derive(Default, Debug)]
+#[derive(Default, Debug, Clone)]
 pub struct Status {
     pub directory: String,
     pub command: String,
@@ -48,6 +59,19 @@ pub struct Status {
     pub title: String,
 }
 impl vt100::Callbacks for Hooks {
+    fn synchronized_output(&mut self, screen: &Screen, enabled: bool) {
+        if !enabled {
+            self.held = None;
+        } else if self.held.is_none() {
+            self.held = Some(Box::new(Presentation {
+                until: Instant::now() + SYNC_TIMEOUT,
+                screen: screen.presentation_snapshot(),
+                colors: self.colors.clone(),
+                status: self.status.clone(),
+            }));
+        }
+    }
+
     fn osc_color(&mut self, _: &mut Screen, params: &[&[u8]], bel: bool) {
         self.colors.osc(params, bel, &mut self.replies);
     }
@@ -121,6 +145,14 @@ impl vt100::Callbacks for Hooks {
         params: &[&[u16]],
         c: char,
     ) {
+        if i == Some(b'?') && j == Some(b'$') && c == 'p' && matches!(params, [&[2026]]) {
+            self.replies.extend(if self.held.is_some() {
+                b"\x1b[?2026;1$y"
+            } else {
+                b"\x1b[?2026;2$y"
+            });
+            return;
+        }
         if i == Some(b'?') && j == Some(b'$') && c == 'p' && matches!(params, [&[1007]]) {
             self.replies.extend(if s.alternate_scroll() {
                 b"\x1b[?1007;1$y"
@@ -219,8 +251,29 @@ impl Session {
     pub fn set_palette(&mut self, palette: Palette) {
         self.parser.callbacks_mut().colors.base = palette;
     }
+    pub fn sync_deadline(&self) -> Option<Instant> {
+        self.parser.callbacks().held.as_ref().map(|p| p.until)
+    }
+    pub fn end_sync(&mut self) {
+        self.parser.callbacks_mut().held = None;
+    }
+    pub fn display_screen(&self) -> &Screen {
+        self.parser
+            .callbacks()
+            .held
+            .as_ref()
+            .map_or_else(|| self.screen(), |p| &p.screen)
+    }
+    pub fn display_status(&self) -> &Status {
+        self.parser
+            .callbacks()
+            .held
+            .as_ref()
+            .map_or_else(|| self.status(), |p| &p.status)
+    }
     pub fn colors(&self) -> &Colors {
-        &self.parser.callbacks().colors
+        let hooks = self.parser.callbacks();
+        hooks.held.as_ref().map_or(&hooks.colors, |p| &p.colors)
     }
 
     pub fn spawn(
@@ -346,6 +399,9 @@ impl Session {
         self.parser.screen_mut().set_scrollback(offset);
     }
     pub fn process(&mut self, bytes: &[u8]) {
+        if self.sync_deadline().is_some_and(|t| Instant::now() >= t) {
+            self.end_sync();
+        }
         self.parser.process(bytes);
         let hooks = self.parser.callbacks_mut();
         if !hooks.replies.is_empty() {
@@ -613,6 +669,54 @@ mod tests {
         assert_eq!(p.screen().contents(), "1234\nEBEX\nCEEE");
         p.screen_mut().set_scrollback(1);
         assert_eq!(p.screen().rows(0, 4).next().unwrap(), "old");
+    }
+
+    #[test]
+    fn sync_keeps_live_queries_and_freezes_only_presentation() {
+        let mut p = vt100::Parser::new_with_callbacks(3, 24, 100, Hooks::default());
+        for byte in b"old\x1b[?2026$p\x1b[?25;2026h\rnew\x1b[6n\x1b[?2026$p" {
+            p.process(&[*byte]);
+        }
+        let held = p.callbacks().held.as_ref().unwrap();
+        assert_eq!(held.screen.contents(), "old");
+        assert_eq!(p.screen().contents(), "new");
+        assert_eq!(
+            p.callbacks().replies,
+            b"\x1b[?2026;2$y\x1b[1;4R\x1b[?2026;1$y"
+        );
+        let until = held.until;
+        p.process(b"\x1b[?2026h!\x1b]11;#ff0000\x07");
+        let held = p.callbacks().held.as_ref().unwrap();
+        assert_eq!(held.until, until);
+        assert_eq!(held.colors.background, None);
+        p.process(b"\x1b[?2026l");
+        assert!(p.callbacks().held.is_none());
+        assert_eq!(p.screen().contents(), "new!");
+        assert_eq!(p.callbacks().colors.background, Some([255, 0, 0]));
+    }
+
+    #[test]
+    fn sync_resets_and_preserves_scrolled_view_and_alternate_screen() {
+        let mut p = vt100::Parser::new_with_callbacks(3, 12, 100, Hooks::default());
+        for n in 0..80 {
+            p.process(format!("{n}\r\n").as_bytes());
+        }
+        p.screen_mut().set_scrollback(49);
+        let before = p.screen().contents();
+        let first = p.screen().viewport_index();
+        p.process(b"\x1b[?2026h\x1b[?1049halternate");
+        let held = &p.callbacks().held.as_ref().unwrap().screen;
+        assert_eq!(held.contents(), before);
+        assert_eq!(held.viewport_index(), first);
+        assert!(!held.alternate_screen());
+        p.process(b"\x1b[!p");
+        assert!(p.callbacks().held.is_none());
+        p.process(b"\x1b[?2026h\x1b[?1049l");
+        let held = &p.callbacks().held.as_ref().unwrap().screen;
+        assert!(held.alternate_screen());
+        assert_eq!(held.contents(), "alternate");
+        p.process(b"\x1bc");
+        assert!(p.callbacks().held.is_none());
     }
 
     #[test]

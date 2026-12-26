@@ -287,7 +287,13 @@ impl AppState {
                         };
                         let alt = s.screen().alternate_screen();
                         let old = s.status().prompts;
+                        let previous = s.sync_deadline();
                         s.process(&chunk);
+                        let deadline = s.sync_deadline();
+                        if let Some(until) = deadline {
+                            state.next_sync =
+                                Some(state.next_sync.map_or(until, |old| old.min(until)));
+                        }
                         #[cfg(feature = "e2e")]
                         if let Some(probe) = &mut state.probe {
                             probe.vttest_output(&chunk);
@@ -323,6 +329,9 @@ impl AppState {
                         } else {
                             pane.selection.prune(s.screen())
                         }
+                        if deadline.is_some() && previous == deadline {
+                            return;
+                        }
                         if !focused {
                             if let Some(t) = state.ws.tabs.iter_mut().find(|t| {
                                 t.panes(Area::default()).iter().any(|(pid, _)| *pid == id)
@@ -348,6 +357,9 @@ impl AppState {
                             } else {
                                 return;
                             };
+                            if let Some(s) = &mut pane.session {
+                                s.end_sync();
+                            }
                             pane.exited = true;
                             #[cfg(feature = "e2e")]
                             eprintln!("held {id}");

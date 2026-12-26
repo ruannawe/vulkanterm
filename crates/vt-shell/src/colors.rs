@@ -10,7 +10,7 @@ pub struct Palette {
     pub cursor: Rgb,
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Colors {
     pub(crate) base: Palette,
     ansi: [Option<Rgb>; 16],

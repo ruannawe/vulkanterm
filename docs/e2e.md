@@ -34,6 +34,14 @@ Execute `nix-shell --run 'cargo test --locked --release -p vulkanterm --features
 
 Com a margem superior na linha 4 e a origem relativa ativa, a consulta de posição agora retorna linha 5 para o cursor na linha física 8. O teste também verifica o estado do terminal, os atributos primários, as bordas de asteriscos e sinais de mais, o quadro de letras E, a quebra automática e o posicionamento com zeros à esquerda. As duas passagens usam 80 colunas e 24 linhas. A alternância para 132 colunas fica fora deste cenário.
 
+## Saída sincronizada
+
+Execute `nix-shell --run 'cargo test --locked --release -p vulkanterm --features e2e --test e2e -- synchronized_output --ignored --nocapture'`. O cenário usa o Weston com animações desativadas. Um programa na PTY muda texto e fundo entre `CSI ? 2026 h` e `CSI ? 2026 l`. A cada quadro enviado ao Vulkan, o teste compara a grade e a cor usadas para apresentação com o estado anterior. Durante o bloco, o programa consulta o modo e a posição do cursor. As respostas devem refletir o estado novo. Ao fechar o bloco, a grade apresenta o texto final.
+
+Na segunda passagem, o programa deixa o bloco aberto e espera. O terminal deve apresentar o conteúdo após o prazo de 150 ms sem depender de novos bytes. A consulta seguinte deve indicar que o modo foi desativado. O tempo registrado inclui a leitura da PTY, o agendamento e a apresentação. Os registros ficam em `target/tmp/vulkanterm-sync/frames.log`.
+
+Os testes unitários cobrem sequências fragmentadas, repetição de DECSET sem prorrogar o prazo, tela alternativa, histórico rolado e resets RIS e DECSTR.
+
 ## Cores OSC
 
 O cenário `wayland_vulkan` usa três painéis no Weston. Um script no painel inferior direito muda a cor ANSI 1, o texto, o fundo e o cursor por OSC 4, 10, 11 e 12. O teste lê as respostas da PTY com GNU `timeout --foreground` e `dd`, confere os bytes e compara as capturas `osc.png` e `osc-reset.png` antes e depois de OSC 104, 110, 111 e 112. Os dois painéis vizinhos devem manter o fundo original.

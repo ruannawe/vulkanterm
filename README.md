@@ -74,6 +74,10 @@ On Wayland compositors with `text-input-v3`, the terminal, Find, command palette
 
 Ctrl+C and Ctrl+D reach the running program. Ctrl+D at an empty prompt can exit the shell. Paste accepts up to 1 MiB of UTF-8 text and converts line breaks and tabs to spaces unless the application enables bracketed paste.
 
+### Synchronized output
+
+Programs can group screen updates with DECSET 2026. Each pane keeps its previous contents visible while the program draws. Cursor and mode queries still reflect the live state. If the program leaves the update open, VulkanTerm releases it after 150 ms. No configuration is required.
+
 ### Terminal colors
 
 Programs can query all 256 palette entries with OSC 4 and change the first 16 ANSI colors. OSC 10, 11 and 12 set or query the default text, background and grid cursor colors. Changes are local to each pane. OSC 104 restores the ANSI palette or selected entries. OSC 110, 111 and 112 restore the corresponding colors from the current theme.

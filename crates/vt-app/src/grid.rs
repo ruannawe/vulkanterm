@@ -127,9 +127,9 @@ impl Grid {
         } else {
             top + a.h as i32 * ch + ch - ch / 2
         };
-        let screen = s.screen();
+        let screen = s.display_screen();
         let integrated = self.dock_enabled
-            && s.status().prompts > 0
+            && s.display_status().prompts > 0
             && !screen.alternate_screen()
             && screen.mouse_protocol_mode() == vt_shell::MouseProtocolMode::None;
         let footer = bottom - px(FOOTER as f32);
@@ -147,7 +147,7 @@ impl Grid {
         a.h = a.h.min(((reserve - top) / ch).max(1) as u16);
         let r = screen.cursor_position().0;
         let dock = (has_room
-            && s.status().editing
+            && s.display_status().editing
             && screen.scrollback() == 0
             && r < a.h
             && screen.is_prompt(r)
@@ -157,7 +157,7 @@ impl Grid {
         .then_some(r);
         let dock = if has_room
             && screen.scrollback() > 0
-            && s.status().editing
+            && s.display_status().editing
             && screen.live_input().is_some()
         {
             Some(a.h - 1)
@@ -288,7 +288,7 @@ impl AppState {
                 &self.ws.hidden[&id]
             };
             let session = pane.session.as_ref().unwrap();
-            let screen = session.screen();
+            let screen = session.display_screen();
             let colors = session.colors();
             let foreground = colors.foreground.unwrap_or(rgb(self.foreground));
             let background = colors.background.unwrap_or(rgb(self.background));
@@ -303,8 +303,13 @@ impl AppState {
             }
             let area = view.area;
             if focused {
-                self.effects
-                    .update(screen, view, session.status().prompts, &self.motion, now);
+                self.effects.update(
+                    screen,
+                    view,
+                    session.display_status().prompts,
+                    &self.motion,
+                    now,
+                );
             }
             let origin = |r, c: u16| view.display(screen, r, c);
             let [x, y, right, bottom] = view.bounds;
@@ -520,7 +525,7 @@ impl AppState {
                 }
             }
         }
-        let screen = self.active.session.as_ref().unwrap().screen();
+        let screen = self.active.session.as_ref().unwrap().display_screen();
         let mut batch = self
             .engine
             .layout_cells(ink, &self.typography.family, grid.pixels)?;

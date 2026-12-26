@@ -58,7 +58,15 @@ impl Probe {
     }
 
     pub fn submitted(&mut self, session: &vt_shell::Session, maximized: bool) {
-        let screen = session.screen();
+        let screen = session.display_screen();
+        if session.sync_deadline().is_some() {
+            let live = session.screen().contents();
+            if live == "SYNC_PARTIAL" || live == "SYNC_TIMEOUT" {
+                assert_eq!(screen.contents(), "SYNC_BASE");
+                assert_eq!(session.colors().background, Some([18, 52, 86]));
+                eprintln!("held {live}");
+            }
+        }
         if self.page_ready {
             let (rows, cols) = screen.size();
             let lines = screen.rows(0, cols).collect::<Vec<_>>().join("|");
@@ -109,6 +117,10 @@ impl Probe {
                         | "VTTEST_DONE"
                         | "OSC_READY"
                         | "OSC_RESET"
+                        | "SYNC_PARTIAL"
+                        | "SYNC_TIMEOUT"
+                        | "SYNC_FINAL"
+                        | "SYNC_EXIT"
                 ) {
                     eprintln!("pty {line}");
                 }

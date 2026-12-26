@@ -1,6 +1,9 @@
 /// This trait is used by the parser to handle extra escape sequences that
 /// don't have an impact on the terminal screen directly.
 pub trait Callbacks {
+    /// Begin or end a synchronized redraw, including terminal resets.
+    fn synchronized_output(&mut self, _: &crate::Screen, _enabled: bool) {}
+
     /// OSC color requests must preserve the request terminator in replies.
     fn osc_color(&mut self, screen: &mut crate::Screen, params: &[&[u8]], _bel: bool) {
         self.unhandled_osc(screen, params);
