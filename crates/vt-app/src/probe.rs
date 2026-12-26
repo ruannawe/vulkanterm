@@ -84,6 +84,21 @@ impl Probe {
         eprintln!("submitted");
         if self.remaining == 0 {
             let contents = screen.contents();
+            let status = session.display_status();
+            if status.editing && status.continuation {
+                let (row, _) = screen.cursor_position();
+                if let Some(start) = screen.input_start(row) {
+                    let line = screen
+                        .rows(start, screen.size().1 - start)
+                        .nth(row as usize)
+                        .unwrap();
+                    if matches!(line.as_str(), "" | "  beta") {
+                        eprintln!("secondary {} [{line}]", status.prompts);
+                    }
+                }
+            } else if status.editing && screen.input_start(screen.cursor_position().0).is_some() {
+                eprintln!("primary ready {}", status.prompts);
+            }
             if screen.alternate_screen() {
                 if let Some(first @ ("LESS_001" | "LESS_004" | "VIM_START" | "TMUX_READY")) =
                     contents.lines().next()
@@ -207,6 +222,65 @@ impl crate::AppState {
             utf8: None,
         };
         match command {
+            "multi-cancel" => self.send_input(&[3]),
+            "multi-edit" => {
+                self.send_input(b"  betX");
+                self.key(key(Keysym::BackSpace));
+                self.key(KeyEvent {
+                    utf8: Some("a".into()),
+                    ..key(Keysym::a)
+                });
+            }
+            "multi-check" | "multi-restored" => {
+                let grid = self.grid();
+                let session = self.active.session.as_ref().unwrap();
+                let screen = session.screen();
+                let view = grid.view(
+                    self.ws.layout(grid.area())[0].1,
+                    session,
+                    self.window_pixels(),
+                );
+                let (r, c) = screen.cursor_position();
+                if command == "multi-restored" {
+                    assert_eq!(view.dock, Some(r));
+                    eprintln!("dock restored {}", session.status().prompts);
+                    return;
+                }
+                assert!(view.dock.is_none());
+                assert!(!screen.is_prompt(r));
+                let point = |row, col| {
+                    let (x, y) = view.display(screen, row, col);
+                    (
+                        (x + view.cell / 2) as f64 / grid.scale as f64,
+                        (y + view.pitch / 2) as f64 / grid.scale as f64,
+                    )
+                };
+                let start = point(r - 1, screen.input_start(r - 1).unwrap());
+                let end = point(r, c - 1);
+                self.pointer_event(
+                    start,
+                    &Event::Press {
+                        time: 1,
+                        button: BTN_LEFT,
+                        serial: 0,
+                    },
+                );
+                self.pointer_event(
+                    end,
+                    &Event::Release {
+                        time: 2,
+                        button: BTN_LEFT,
+                        serial: 0,
+                    },
+                );
+                let screen = self.active.session.as_ref().unwrap().screen();
+                assert_eq!(
+                    self.active.selection.text(screen).as_deref(),
+                    Some("printf '%s' 'alpha\n  beta")
+                );
+                self.copy_selection(self.probe.as_ref().unwrap().enter_serial.unwrap());
+                eprintln!("multi selection verified");
+            }
             "select-grains" => {
                 let grid = self.grid();
                 let session = self.active.session.as_ref().unwrap();

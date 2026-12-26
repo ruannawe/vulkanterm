@@ -88,7 +88,7 @@ impl Grid {
             .chain(std::mem::take(&mut self.rows));
         for (index, row) in input.enumerate() {
             next.prompt |= row.prompt;
-            if row.prompt {
+            if row.prompt || row.input.is_some() {
                 next.input = row.input.filter(|&c| c < size.cols);
                 next.result = row.result;
             }

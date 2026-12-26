@@ -17,6 +17,7 @@ pkgs.mkShell {
     glslang
     weston
     sway-unwrapped
+    wl-clipboard
     wtype
     vim
     vttest

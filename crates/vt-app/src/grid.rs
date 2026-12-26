@@ -27,7 +27,7 @@ impl View {
         )
     }
     pub fn input(self, s: &vt_shell::Screen, r: u16) -> Option<u16> {
-        if !self.integrated {
+        if !self.integrated || !s.is_prompt(r) {
             return None;
         }
         let start = s.input_start(r)?;
@@ -146,20 +146,17 @@ impl Grid {
         let reserve = if has_room { rule + ch - px(4.) } else { footer };
         a.h = a.h.min(((reserve - top) / ch).max(1) as u16);
         let r = screen.cursor_position().0;
-        let dock = (has_room
-            && s.display_status().editing
+        let editing = has_room && s.display_status().editing && !s.display_status().continuation;
+        let dock = (editing
             && screen.scrollback() == 0
             && r < a.h
             && screen.is_prompt(r)
+            && !screen.row_wrapped(r)
             && (r + 1..a.h).all(|row| {
                 (0..a.w).all(|c| screen.cell(row, c).is_none_or(|cell| !cell.has_contents()))
             }))
         .then_some(r);
-        let dock = if has_room
-            && screen.scrollback() > 0
-            && s.display_status().editing
-            && screen.live_input().is_some()
-        {
+        let dock = if editing && screen.scrollback() > 0 && screen.live_input().is_some() {
             Some(a.h - 1)
         } else {
             dock

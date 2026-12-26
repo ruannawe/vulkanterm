@@ -13,3 +13,4 @@ __vt_precmd() {
 add-zsh-hook preexec __vt_preexec
 add-zsh-hook precmd __vt_precmd
 PROMPT+="%{"$'\033]133;B\007'"%}"
+PROMPT2+="%{"$'\033]133;B;k=s\007'"%}"

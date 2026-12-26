@@ -1063,3 +1063,64 @@ timeout --foreground 5 dd bs=1 count=1 >/dev/null 2>&1
     });
     assert!(app.0.wait().unwrap().success());
 }
+
+#[test]
+#[ignore = "requires Weston, Vulkan, Bash and Zsh"]
+fn multiline_input() {
+    for shell in ["bash", "zsh"] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("vulkanterm-multi-{shell}"));
+        fs::create_dir_all(&out).unwrap();
+        let _weston = start_weston(root, &out, "--shell=kiosk");
+        fs::create_dir(root.join("vulkanterm")).unwrap();
+        fs::write(
+            root.join("vulkanterm/settings.toml"),
+            format!("[shell]\ncommand='{shell}'\n"),
+        )
+        .unwrap();
+        fs::write(
+            root.join(format!(".{shell}rc")),
+            r#"PS1='primary> '
+PS2='more> '
+printf '\033[?1h'
+"#,
+        )
+        .unwrap();
+        let mut app = start_app(root, &out, 0);
+        let mut input = app.0.stdin.take().unwrap();
+        wait_frame(&mut app, &out, "primary ready 1");
+        writeln!(input, "printf '%s' 'alpha").unwrap();
+        wait_frame(&mut app, &out, "secondary 1 []");
+        writeln!(input, "@probe:multi-edit").unwrap();
+        wait_frame(&mut app, &out, "secondary 1 [  beta]");
+        writeln!(input, "@probe:multi-check").unwrap();
+        wait_frame(&mut app, &out, "multi selection verified");
+        wait_frame(&mut app, &out, "clipboard ready");
+        let copy = command_in(root, "timeout")
+            .args(["4", "wl-paste", "--no-newline"])
+            .output()
+            .unwrap();
+        assert!(copy.status.success(), "{:?}", copy);
+        assert_eq!(copy.stdout, b"printf '%s' 'alpha\n  beta");
+        writeln!(input, "' > result").unwrap();
+        wait_frame(&mut app, &out, "primary ready 2");
+        assert_eq!(
+            fs::read_to_string(root.join("result")).unwrap(),
+            "alpha\n  beta"
+        );
+        writeln!(input, "@probe:multi-restored").unwrap();
+        wait_frame(&mut app, &out, "dock restored 2");
+        writeln!(input, "echo 'unfinished").unwrap();
+        wait_frame(&mut app, &out, "secondary 2 []");
+        writeln!(input, "@probe:multi-cancel").unwrap();
+        wait_frame(&mut app, &out, "primary ready 3");
+        writeln!(input, "@probe:multi-restored").unwrap();
+        wait_frame(&mut app, &out, "dock restored 3");
+        writeln!(input, "exit").unwrap();
+        wait_for("multiline shell exit", || {
+            app.0.try_wait().unwrap().is_some()
+        });
+        assert!(app.0.wait().unwrap().success());
+    }
+}

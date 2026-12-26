@@ -42,7 +42,7 @@ VulkanTerm sets `TERM=xterm-256color`. OpenSSH sends this value when it requests
 
 [Split panes](docs/visual/panes.png) let you keep a build running next to your editor. Each pane has its own shell, scrollback, and status bar. The [tab bar](docs/visual/tabs.png) appears when you open a second tab. Window controls follow the decoration mode negotiated with the Wayland compositor.
 
-Bash, Zsh, and Fish have built-in session integrations. Nushell uses its native integration. With a compatible prompt, the input dock keeps a single line of input near the bottom of the pane. Turn off **Shell → Input dock** to keep your usual prompt layout.
+Bash, Zsh, and Fish have built-in session integrations. Nushell uses its native integration. With a compatible prompt, the input dock keeps a single line of input near the bottom of the pane. When Bash or Zsh asks for a continuation line (for example, after an unclosed quote), the command stays on the terminal grid. Selecting across lines preserves newlines and indentation and skips the secondary prompt. The dock returns after execution or Ctrl+C. Turn off **Shell → Input dock** to keep your usual prompt layout.
 
 | Shortcut | Action |
 | --- | --- |

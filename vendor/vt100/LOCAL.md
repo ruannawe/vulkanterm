@@ -17,3 +17,5 @@ The OSC color callback forwards BEL versus ST termination to vt-shell so replies
 DECSET and DECRST 2026 notify the host through Callbacks::synchronized_output. RIS and DECSTR also end a block. Screen::presentation_snapshot copies the active grid and the visible portion of scrollback for rendering. vt-shell owns the frozen presentation and the 150 ms deadline. The live parser continues handling output and answering queries.
 
 RIS calls Callbacks::hard_reset to clear both Kitty keyboard stacks in vt-shell. DECSTR preserves them. Private CSI u sequences use the existing unhandled_csi callback.
+
+Bash and Zsh integration emit OSC 133;B;k=s at the end of PS2. Screen::mark_continuation stores the input column without creating another prompt or command block. Selection across rows skips the secondary prompt while retaining the shell input's indentation. Reflow retains the boundary when it fits the new width.

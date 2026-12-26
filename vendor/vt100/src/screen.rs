@@ -141,7 +141,11 @@ impl Screen {
         for i in start.0..=end.0 {
             let row = self.grid().retained_row(i)?;
             let mut left = if i == start.0 { start.1 } else { 0 };
-            if left > 0 && row.get(left)?.is_wide_continuation() {
+            // Preserve indentation after a hard break without copying PS2.
+            if i != start.0 && !row.prompt {
+                left = row.input.unwrap_or(0).min(cols);
+            }
+            if left > 0 && left < cols && row.get(left)?.is_wide_continuation() {
                 left -= 1;
             }
             let right = if i == end.0 {
@@ -150,7 +154,9 @@ impl Screen {
             } else {
                 cols
             };
-            row.write_contents(&mut text, left, right - left, false);
+            if left < right {
+                row.write_contents(&mut text, left, right - left, false);
+            }
             if i != end.0 && !row.wrapped() {
                 text.push('\n');
             }
@@ -195,6 +201,14 @@ impl Screen {
         let col = self.cursor_position().1;
         self.mark_prompt();
         self.grid_mut().current_row_mut().input = Some(col);
+    }
+
+    /// A secondary prompt belongs to the current command.
+    pub fn mark_continuation(&mut self) {
+        let col = self.cursor_position().1;
+        let row = self.grid_mut().current_row_mut();
+        row.prompt = false;
+        row.input = Some(col);
     }
 
     /// Return the editable live row independently of the scrollback viewport.

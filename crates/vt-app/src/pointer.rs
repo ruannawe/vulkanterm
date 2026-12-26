@@ -117,7 +117,7 @@ impl Selection {
         let Some(start) = s.input_start(row) else {
             return false;
         };
-        if s.scrollback() != 0 || s.row_wrapped(row) || col < start {
+        if !s.is_prompt(row) || s.scrollback() != 0 || s.row_wrapped(row) || col < start {
             return false;
         }
         self.dock_anchor
@@ -155,7 +155,8 @@ impl Selection {
         if let Some((line, anchor)) = self.dock_anchor {
             let (row, col) = screen.cursor_position();
             if screen.scrollback() == 0 {
-                if screen.viewport_index() + usize::from(row) != line
+                if !screen.is_prompt(row)
+                    || screen.viewport_index() + usize::from(row) != line
                     || screen
                         .input_start(row)
                         .is_none_or(|start| start > anchor.min(col))
@@ -564,7 +565,13 @@ impl AppState {
             self.invalidate_grid();
             return;
         }
-        let start = view.input(screen, pos.0).unwrap_or(0);
+        let start = if screen.is_prompt(pos.0) {
+            view.input(screen, pos.0)
+        } else {
+            screen.input_start(pos.0)
+        }
+        .unwrap_or(0)
+        .min(area.w - 1);
         let mark = (
             screen.viewport_index() + usize::from(pos.0),
             pos.1.max(start),

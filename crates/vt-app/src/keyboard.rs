@@ -305,6 +305,7 @@ impl AppState {
             if matches!(event.keysym, Keysym::Left | Keysym::Right)
                 && self.shell.input_dock
                 && session.status().editing
+                && !session.status().continuation
                 && self.active.selection.arm_dock(session.screen())
             {
                 let bytes = encode(

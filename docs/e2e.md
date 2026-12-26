@@ -34,6 +34,12 @@ Execute `nix-shell --run 'cargo test --locked --release -p vulkanterm --features
 - `selection_gestures` testa o arraste por palavras e linhas, a direção da seleção, Shift+seta e Shift+clique. Na entrada fixa, um clique triplo seleciona o comando sem o prompt. Shift+esquerda envia a seta normal à PTY em modo de aplicação. O programa move o cursor duas colunas e a seleção deve conter os dois caracteres percorridos.
 - Com `VT_TEST_TUIS=1`, o cenário `wayland_vulkan` verifica se a rolagem e uma nova seleção alcançam o conteúdo da tela principal depois de sair do tmux.
 
+## Comandos multilinha
+
+Execute `nix-shell --run 'cargo test --locked --release -p vulkanterm --features e2e --test e2e -- multiline_input --ignored --nocapture'`. O cenário abre sessões Bash e Zsh com arquivos de inicialização temporários no Weston. As aspas abertas provocam o prompt secundário. O teste corrige a segunda linha com Backspace, confere que a grade mantém o cursor e seleciona as duas linhas com o mouse. O `wl-paste` lê a área de transferência do compositor isolado. O texto deve preservar a quebra e dois espaços de recuo, sem incluir o prompt secundário. O teste compara o conteúdo gravado por `printf` e verifica a volta da entrada fixa após execução e após Ctrl+C.
+
+A integração identifica continuações com uma marca invisível no PS2. Um shell que substitua esse prompt após a inicialização pode remover a marca. O teste não cobre editores que recebem um bloco colado de uma só vez.
+
 ## Redimensionamento durante a saída
 
 O cenário `resize_during_output` usa o Weston em modo desktop. O aplicativo começa com 464 × 326 pixels lógicos e uma grade de 48 colunas e 14 linhas. O teste seleciona a primeira linha do histórico e mantém o mesmo processo em primeiro plano enquanto o Weston alterna dez vezes entre os estados de janela normal e maximizada.

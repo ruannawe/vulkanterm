@@ -55,6 +55,8 @@ pub struct Status {
     pub command: String,
     pub prompts: u64,
     pub editing: bool,
+    /// The shell requested another line via its secondary prompt.
+    pub continuation: bool,
     pub completed: usize,
     pub progress: Option<u8>,
     pub notice: String,
@@ -97,6 +99,7 @@ impl vt100::Callbacks for Hooks {
             }
             [b"133", b"C", ..] => {
                 self.status.editing = false;
+                self.status.continuation = false;
                 self.started.get_or_insert_with(std::time::Instant::now);
                 self.status.command = "Running".into();
             }
@@ -120,9 +123,14 @@ impl vt100::Callbacks for Hooks {
             }
             [b"133", b"A", ..] => {
                 self.status.editing = true;
+                self.status.continuation = false;
                 self.status.prompts += 1;
                 screen.mark_prompt();
                 self.status.notice.clear();
+            }
+            [b"133", b"B", b"k=s", ..] => {
+                self.status.continuation = true;
+                screen.mark_continuation();
             }
             [b"133", b"B", ..] => screen.mark_input(),
             [b"9", b"4", b"0", ..] => self.status.progress = None,
@@ -608,6 +616,43 @@ mod tests {
             .screen()
             .selection_text(marks[0].unwrap(), marks[1].unwrap())
             .is_none());
+    }
+
+    #[test]
+    fn continuation_is_one_command_across_reflow() {
+        let mut p = vt100::Parser::new_with_callbacks(6, 30, 100, Hooks::default());
+        p.process(b"\x1b]133;A\x07$ \x1b]133;B\x07one\r\nmore> \x1b]133;B;");
+        p.process(b"k=s\x07  second\r\nmore> \x1b]133;B;k=s\x07last");
+        assert!(p.callbacks().status.continuation);
+        assert_eq!(p.callbacks().status.prompts, 1);
+        assert!(!p.screen().is_prompt(1));
+        assert!(p.screen().live_input().is_none());
+        let mut marks = [Some((0, 2)), Some((2, 9))];
+        for width in [30, 10, 30] {
+            p.screen_mut().reflow(6, width, &mut marks);
+            assert_eq!(
+                p.screen()
+                    .selection_text(marks[0].unwrap(), marks[1].unwrap())
+                    .unwrap(),
+                "one\n  second\nlast"
+            );
+        }
+        p.process(b"\r\n\x1b]133;C\x07more> output");
+        assert!(!p.callbacks().status.continuation);
+        p.process(b"\r\n\x1b]133;A\x07$ \x1b]133;B\x07");
+        assert_eq!(p.callbacks().status.prompts, 2);
+        assert!(p.screen().live_input().is_some());
+        assert!(p
+            .screen()
+            .selection_text(
+                marks[0].unwrap(),
+                (
+                    p.screen().viewport_index() + usize::from(p.screen().cursor_position().0),
+                    1
+                )
+            )
+            .unwrap()
+            .contains("more> output"));
     }
 
     #[test]
