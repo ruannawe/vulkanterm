@@ -1,6 +1,8 @@
 /// This trait is used by the parser to handle extra escape sequences that
 /// don't have an impact on the terminal screen directly.
 pub trait Callbacks {
+    /// Reset host-managed protocol state on RIS.
+    fn hard_reset(&mut self) {}
     /// Begin or end a synchronized redraw, including terminal resets.
     fn synchronized_output(&mut self, _: &crate::Screen, _enabled: bool) {}
 

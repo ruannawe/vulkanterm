@@ -20,6 +20,12 @@ O cenário inicia uma composição no terminal e muda o foco antes de confirmar.
 
 O teste verifica o texto transmitido. A aparência da janela de candidatos com IBus ou Fcitx5, o teclado ABNT2 físico e o alinhamento em escalas fracionárias ainda precisam de conferência manual.
 
+## Teclado Kitty
+
+O mesmo teste do Sway executa um script com a PTY em modo bruto. Ele consulta o estado inicial, ativa a opção 1 e compara os bytes de Ctrl+Enter, Ctrl+A, Esc e Enter. Ao remover o nível da pilha, o script confirma a resposta zero e os bytes tradicionais de Ctrl+Enter e Ctrl+A.
+
+Os testes unitários cobrem as opções 1, 4 e 16 do MetalTerm, a identidade física de uma tecla com caractere cirílico, a composição de texto, as pilhas independentes por tela, o limite de oito níveis e o reset por RIS. As opções 2 (tipos de evento) e 8 (todas as teclas como sequências de escape) ficam desativadas.
+
 ## Redimensionamento durante a saída
 
 O cenário `resize_during_output` usa o Weston em modo desktop. O aplicativo começa com 464 × 326 pixels lógicos e uma grade de 48 colunas e 14 linhas. O teste seleciona a primeira linha do histórico e mantém o mesmo processo em primeiro plano enquanto o Weston alterna dez vezes entre os estados de janela normal e maximizada.

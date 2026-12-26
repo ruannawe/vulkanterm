@@ -74,6 +74,10 @@ On Wayland compositors with `text-input-v3`, the terminal, Find, command palette
 
 Ctrl+C and Ctrl+D reach the running program. Ctrl+D at an empty prompt can exit the shell. Paste accepts up to 1 MiB of UTF-8 text and converts line breaks and tabs to spaces unless the application enables bracketed paste.
 
+### Kitty keyboard protocol
+
+Applications can enable the Kitty keyboard protocol to distinguish Ctrl+Enter from Enter and Escape from the start of an escape sequence. VulkanTerm supports disambiguation (1), alternate keys (4) and associated text (16). Each pane keeps separate settings for its main and alternate screens. Shell input stays unchanged until a program opts in.
+
 ### Synchronized output
 
 Programs can group screen updates with DECSET 2026. Each pane keeps its previous contents visible while the program draws. Cursor and mode queries still reflect the live state. If the program leaves the update open, VulkanTerm releases it after 150 ms. No configuration is required.

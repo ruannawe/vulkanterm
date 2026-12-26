@@ -15,3 +15,5 @@ The vttest regression covers HVP, IND, NEL and DECALN. Cursor reports account fo
 The OSC color callback forwards BEL versus ST termination to vt-shell so replies use the same terminator. The default callback delegates to unhandled_osc. Each PTY owns its color overrides outside the screen model.
 
 DECSET and DECRST 2026 notify the host through Callbacks::synchronized_output. RIS and DECSTR also end a block. Screen::presentation_snapshot copies the active grid and the visible portion of scrollback for rendering. vt-shell owns the frozen presentation and the 150 ms deadline. The live parser continues handling output and answering queries.
+
+RIS calls Callbacks::hard_reset to clear both Kitty keyboard stacks in vt-shell. DECSTR preserves them. Private CSI u sequences use the existing unhandled_csi callback.

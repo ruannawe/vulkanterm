@@ -20,6 +20,7 @@ vt-atlas.workspace = true
 vt-shell.workspace = true
 vt-ui.workspace = true
 
+xkbcommon = "0.7"
 smithay-client-toolkit.workspace = true
 wayland-client.workspace = true
 wayland-protocols.workspace = true

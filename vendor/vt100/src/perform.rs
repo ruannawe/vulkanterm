@@ -80,6 +80,7 @@ impl<CB: crate::callbacks::Callbacks> vte::Perform for WrappedScreen<CB> {
                 b'c' => {
                     self.callbacks.synchronized_output(&self.screen, false);
                     self.screen.ris();
+                    self.callbacks.hard_reset();
                 }
                 b'g' => self.callbacks.visual_bell(&mut self.screen),
                 _ => {

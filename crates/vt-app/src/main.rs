@@ -201,6 +201,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         mouse_button: None,
         clipboard: clipboard::Clipboard::new(DataDeviceManagerState::bind(&globals, &qh).ok()),
         mods: Modifiers::default(),
+        key_layout: Default::default(),
 
         batch: None,
         restore_size: None,
@@ -299,6 +300,7 @@ struct AppState {
     mouse_button: Option<u8>,
     clipboard: clipboard::Clipboard,
     mods: Modifiers,
+    key_layout: keyboard::KeyLayout,
 
     batch: Option<(grid::Grid, TextBatch)>,
     restore_size: Option<(u32, u32)>,

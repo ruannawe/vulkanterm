@@ -6,10 +6,100 @@ use smithay_client_toolkit::{
         Capability, SeatHandler, SeatState,
     },
 };
+use vt_shell::kitty;
 use wayland_client::{
     protocol::{wl_keyboard::WlKeyboard, wl_seat::WlSeat, wl_surface::WlSurface},
     Connection, Proxy, QueueHandle,
 };
+use xkbcommon::xkb;
+
+#[derive(Default)]
+pub struct KeyLayout {
+    map: Option<xkb::Keymap>,
+    group: u32,
+}
+
+impl KeyLayout {
+    fn unshifted(&self, raw: u32) -> Option<char> {
+        // Wayland reports evdev codes. XKB reserves the first eight slots.
+        self.map
+            .as_ref()?
+            .key_get_syms_by_level(xkb::Keycode::new(raw.checked_add(8)?), self.group, 0)
+            .first()?
+            .key_char()
+            .filter(|c| !c.is_control())
+    }
+}
+
+// Physical US identities used for shortcuts when the active layout differs.
+fn physical_key(raw: u32) -> Option<char> {
+    let (start, row) = match raw {
+        2..=13 => (2, "1234567890-="),
+        16..=27 => (16, "qwertyuiop[]"),
+        30..=41 => (30, "asdfghjkl;'`"),
+        43..=53 => (43, "\\zxcvbnm,./"),
+        _ => return None,
+    };
+    row.chars().nth((raw - start) as usize)
+}
+
+fn kitty_key(event: &KeyEvent, mods: Modifiers, flags: u8, layout: &KeyLayout) -> Option<Vec<u8>> {
+    use std::fmt::Write;
+    if flags == 0 {
+        return None;
+    }
+    let modifier = 1
+        + u8::from(mods.shift)
+        + 2 * u8::from(mods.alt)
+        + 4 * u8::from(mods.ctrl)
+        + 8 * u8::from(mods.logo);
+    let disambiguate = flags & kitty::DISAMBIGUATE != 0;
+    let special = match event.keysym {
+        Keysym::Escape => Some(27),
+        Keysym::Return | Keysym::KP_Enter => Some(13),
+        Keysym::Tab | Keysym::ISO_Left_Tab => Some(9),
+        Keysym::BackSpace => Some(127),
+        _ => None,
+    };
+    if let Some(code) = special {
+        return (modifier != 1 || (code == 27 && disambiguate))
+            .then(|| format!("\x1b[{code};{modifier}u").into_bytes());
+    }
+    if !disambiguate || !(mods.ctrl || mods.alt || mods.logo) {
+        return None;
+    }
+    // XKB may already have converted Ctrl+letter to a C0 byte. Use the
+    // keysym for its printable identity, keeping composed text intact.
+    let ch = event.keysym.key_char().filter(|c| !c.is_control())?;
+    if let Some(text) = event.utf8.as_deref() {
+        let mut chars = text.chars();
+        if chars.next().is_some_and(|c| !c.is_control() && c != ch) || chars.next().is_some() {
+            return None;
+        }
+    }
+    let main = layout
+        .unshifted(event.raw_code)
+        .unwrap_or_else(|| ch.to_lowercase().next().unwrap_or(ch));
+    let mut seq = format!("\x1b[{}", main as u32);
+    if flags & kitty::ALTERNATE != 0 {
+        let shifted = mods.shift && ch != main;
+        if shifted {
+            write!(seq, ":{}", ch as u32).unwrap();
+        }
+        if let Some(base) = physical_key(event.raw_code).filter(|&k| k != main && k != ch) {
+            if !shifted {
+                seq.push(':');
+            }
+            write!(seq, ":{}", base as u32).unwrap();
+        }
+    }
+    write!(seq, ";{modifier}").unwrap();
+    if flags & kitty::TEXT != 0 {
+        write!(seq, ";{}", ch as u32).unwrap();
+    }
+    seq.push('u');
+    Some(seq.into_bytes())
+}
 
 fn encode(key: Keysym, text: Option<&str>, mods: Modifiers, application: bool) -> Vec<u8> {
     let cursor = match key {
@@ -154,6 +244,9 @@ impl AppState {
 
             return;
         }
+        if let Some(bytes) = kitty_key(&event, self.mods, session.kitty_flags(), &self.key_layout) {
+            return self.send_input(&bytes);
+        }
         let bytes = encode(
             event.keysym,
             event.utf8.as_deref(),
@@ -229,6 +322,7 @@ impl SeatHandler for AppState {
         if cap == Capability::Keyboard && self.keyboard.as_ref().is_some_and(|(s, _)| s == &seat) {
             self.clipboard.device = None;
             self.ime.detach();
+            self.key_layout = Default::default();
             self.invalidate_grid();
             let (_, kb) = self.keyboard.take().unwrap();
             if kb.version() >= 3 {
@@ -243,6 +337,20 @@ impl SeatHandler for AppState {
     }
 }
 impl KeyboardHandler for AppState {
+    fn update_keymap(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &WlKeyboard,
+        keymap: smithay_client_toolkit::seat::keyboard::Keymap<'_>,
+    ) {
+        self.key_layout.map = xkb::Keymap::new_from_string(
+            &xkb::Context::new(xkb::CONTEXT_NO_FLAGS),
+            keymap.as_string(),
+            xkb::KEYMAP_FORMAT_TEXT_V1,
+            xkb::KEYMAP_COMPILE_NO_FLAGS,
+        );
+    }
     fn enter(
         &mut self,
         _: &Connection,
@@ -316,12 +424,13 @@ impl KeyboardHandler for AppState {
         _: &WlKeyboard,
         _: u32,
         mods: Modifiers,
-        _: u32,
+        layout: u32,
     ) {
         if !mods.ctrl && self.hover.take().is_some() {
             self.invalidate_grid();
         }
         self.mods = mods;
+        self.key_layout.group = layout;
     }
 }
 delegate_seat!(AppState);
@@ -352,5 +461,33 @@ mod tests {
             encode(Keysym::eacute, Some("é"), plain, false),
             "é".as_bytes()
         );
+    }
+
+    #[test]
+    fn kitty_uses_layout_and_physical_identity_and_keeps_composed_text() {
+        let layout = KeyLayout::default();
+        let flags = kitty::DISAMBIGUATE | kitty::ALTERNATE | kitty::TEXT;
+        let mut event = KeyEvent {
+            raw_code: 46,
+            time: 0,
+            keysym: Keysym::from_char('с'),
+            utf8: Some("с".into()),
+        };
+        let mut mods = Modifiers {
+            ctrl: true,
+            ..Default::default()
+        };
+        let encode = |e: &KeyEvent, m| kitty_key(e, m, flags, &layout);
+        assert_eq!(encode(&event, mods).unwrap(), b"\x1b[1089::99;5;1089u");
+        mods.shift = true;
+        event.keysym = Keysym::C;
+        event.utf8 = Some("\x03".into());
+        assert_eq!(encode(&event, mods).unwrap(), b"\x1b[99:67;6;67u");
+        event.utf8 = Some("C\u{327}".into());
+        assert_eq!(encode(&event, mods), None);
+        event.keysym = Keysym::Return;
+        assert_eq!(kitty_key(&event, mods, 0, &layout), None);
+        assert_eq!(encode(&event, Modifiers::default()), None);
+        assert_eq!(encode(&event, mods).unwrap(), b"\x1b[13;6u");
     }
 }

@@ -1,6 +1,7 @@
 //! PTY session, VT screen and shell integration.
 mod colors;
 mod integration;
+pub mod kitty;
 pub use colors::{Colors, Palette};
 
 /// High-level semantic events extracted from the PTY stream (Phase 2).
@@ -40,6 +41,7 @@ struct Presentation {
 
 #[derive(Default)]
 struct Hooks {
+    keyboards: [kitty::Stack; 2],
     held: Option<Box<Presentation>>,
     colors: Colors,
     title: Option<String>,
@@ -59,6 +61,9 @@ pub struct Status {
     pub title: String,
 }
 impl vt100::Callbacks for Hooks {
+    fn hard_reset(&mut self) {
+        self.keyboards = Default::default();
+    }
     fn synchronized_output(&mut self, screen: &Screen, enabled: bool) {
         if !enabled {
             self.held = None;
@@ -145,6 +150,17 @@ impl vt100::Callbacks for Hooks {
         params: &[&[u16]],
         c: char,
     ) {
+        if c == 'u' && j.is_none() {
+            let stack = &mut self.keyboards[usize::from(s.alternate_screen())];
+            match i {
+                Some(b'?') if matches!(params, [] | [&[0]]) => self
+                    .replies
+                    .extend(format!("\x1b[?{}u", stack.flags()).bytes()),
+                Some(op @ (b'>' | b'<' | b'=')) => stack.update(op, params),
+                _ => {}
+            }
+            return;
+        }
         if i == Some(b'?') && j == Some(b'$') && c == 'p' && matches!(params, [&[2026]]) {
             self.replies.extend(if self.held.is_some() {
                 b"\x1b[?2026;1$y"
@@ -250,6 +266,9 @@ fn size(rows: u16, cols: u16) -> PtySize {
 impl Session {
     pub fn set_palette(&mut self, palette: Palette) {
         self.parser.callbacks_mut().colors.base = palette;
+    }
+    pub fn kitty_flags(&self) -> u8 {
+        self.parser.callbacks().keyboards[usize::from(self.screen().alternate_screen())].flags()
     }
     pub fn sync_deadline(&self) -> Option<Instant> {
         self.parser.callbacks().held.as_ref().map(|p| p.until)

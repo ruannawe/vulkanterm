@@ -195,4 +195,34 @@ fn compose_on_wayland() {
             .filter(|v| !v.is_empty())
     });
     assert_eq!(result, "ação日本ãé");
+
+    // Use real compositor events and collect the exact bytes on the slave PTY.
+    let expected = b"\x1b[?0u\x1b[?1u\x1b[13;5u\x1b[97;5u\x1b[27;1u\r";
+    fs::write(
+        root.join("kitty.sh"),
+        format!(
+            r#"set -e
+saved=$(stty -g)
+trap 'stty "$saved"' EXIT
+stty raw -echo
+printf '\033[?u\033[>1u\033[?u'
+timeout --foreground 5 dd bs=1 count={} of=kitty-active 2>/dev/null
+printf '\033[<u\033[?u'
+timeout --foreground 5 dd bs=1 count=7 of=kitty-restored 2>/dev/null
+"#,
+            expected.len()
+        ),
+    )
+    .unwrap();
+    keys(&["sh kitty.sh", "-k", "Return"]);
+    let collected =
+        |name: &str, len: usize| wait(|| fs::read(root.join(name)).ok().filter(|v| v.len() >= len));
+    assert_eq!(collected("kitty-active", 10), b"\x1b[?0u\x1b[?1u");
+    keys(&[
+        "-M", "ctrl", "-k", "Return", "-k", "a", "-m", "ctrl", "-k", "Escape", "-k", "Return",
+    ]);
+    assert_eq!(collected("kitty-active", expected.len()), expected);
+    assert_eq!(collected("kitty-restored", 5), b"\x1b[?0u");
+    keys(&["-M", "ctrl", "-k", "Return", "-k", "a"]);
+    assert_eq!(collected("kitty-restored", 7), b"\x1b[?0u\r\x01");
 }
