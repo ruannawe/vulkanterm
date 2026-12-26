@@ -17,9 +17,69 @@ use xkbcommon::xkb;
 pub struct KeyLayout {
     map: Option<xkb::Keymap>,
     group: u32,
+    non_latin: bool,
 }
 
 impl KeyLayout {
+    fn shortcut(&self, event: &KeyEvent, mods: Modifiers) -> Keysym {
+        if !mods.ctrl {
+            return event.keysym;
+        }
+        let Some(physical) = physical_key(event.raw_code) else {
+            return event.keysym;
+        };
+        let Some(ch) = event.keysym.key_char() else {
+            return event.keysym;
+        };
+        // Prefer logical shortcuts on Latin layouts (including Dvorak).
+        // A non-Latin group can still put ASCII punctuation on a letter key.
+        if ch.is_ascii() && !self.non_latin {
+            return event.keysym;
+        }
+        Keysym::from_char(if mods.shift {
+            physical.to_ascii_uppercase()
+        } else {
+            physical
+        })
+    }
+
+    fn set_group(&mut self, group: u32) {
+        self.group = group;
+        // Inspect the active XKB group only when it changes. Virtual keyboards
+        // can expose sparse keymaps with no letter keys at all.
+        let mut letters = (16..=53)
+            .filter_map(|raw| self.unshifted(raw))
+            .filter(|ch| ch.is_alphabetic())
+            .peekable();
+        let non_latin = letters.peek().is_some() && !letters.any(|ch| ch.is_ascii());
+        self.non_latin = non_latin;
+    }
+
+    #[cfg(feature = "e2e")]
+    pub fn test_group(group: u32) -> Self {
+        let map = xkb::Keymap::new_from_names(
+            &xkb::Context::new(xkb::CONTEXT_NO_FLAGS),
+            "evdev",
+            "pc105",
+            "us,ru,br",
+            "",
+            None,
+            xkb::KEYMAP_COMPILE_NO_FLAGS,
+        )
+        .unwrap();
+        let mut layout = Self {
+            map: Some(map),
+            ..Default::default()
+        };
+        layout.set_group(group);
+        layout
+    }
+
+    #[cfg(feature = "e2e")]
+    pub fn test_char(&self, raw: u32) -> char {
+        self.unshifted(raw).unwrap()
+    }
+
     fn unshifted(&self, raw: u32) -> Option<char> {
         // Wayland reports evdev codes. XKB reserves the first eight slots.
         self.map
@@ -148,9 +208,19 @@ fn encode(key: Keysym, text: Option<&str>, mods: Modifiers, application: bool) -
     };
     let mut bytes = seq.as_bytes().to_vec();
     if mods.ctrl {
-        match key.raw() {
-            32 | 64..=95 | 97..=122 => bytes = vec![key.raw() as u8 & 31],
-            _ => {}
+        let control = match key.key_char() {
+            Some(ch) if ch.is_ascii_alphabetic() => Some(ch as u8 & 31),
+            Some('@' | ' ' | '2') => Some(0),
+            Some('[' | '{' | '3') => Some(27),
+            Some('\\' | '|' | '4') => Some(28),
+            Some(']' | '}' | '5') => Some(29),
+            Some('^' | '~' | '6') => Some(30),
+            Some('_' | '/' | '7') => Some(31),
+            Some('?' | '8') => Some(127),
+            _ => None,
+        };
+        if let Some(byte) = control {
+            bytes = vec![byte];
         }
     }
     if mods.alt && !bytes.is_empty() {
@@ -178,7 +248,9 @@ impl AppState {
         }
     }
 
-    pub fn key(&mut self, event: KeyEvent) {
+    pub fn key(&mut self, mut event: KeyEvent) {
+        let original = event.keysym;
+        event.keysym = self.key_layout.shortcut(&event, self.mods);
         if self.context.is_some() {
             return self.menu_key(event.keysym);
         }
@@ -222,17 +294,40 @@ impl AppState {
             return;
         }
         if self.mods.shift
+            && !self.mods.ctrl
+            && !self.mods.logo
             && matches!(
                 event.keysym,
                 Keysym::Left | Keysym::Right | Keysym::Up | Keysym::Down
             )
             && !session.screen().alternate_screen()
         {
-            self.active
-                .selection
-                .move_end(session.screen(), event.keysym);
-            self.invalidate_grid();
-            return;
+            if matches!(event.keysym, Keysym::Left | Keysym::Right)
+                && self.shell.input_dock
+                && session.status().editing
+                && self.active.selection.arm_dock(session.screen())
+            {
+                let bytes = encode(
+                    event.keysym,
+                    None,
+                    Modifiers {
+                        shift: false,
+                        ..self.mods
+                    },
+                    session.screen().application_cursor(),
+                );
+                if let Err(err) = session.send(&bytes) {
+                    tracing::warn!("PTY input: {err}");
+                }
+                return;
+            }
+            if !self.mods.alt && self.active.selection.present() {
+                self.active
+                    .selection
+                    .move_end(session.screen(), event.keysym);
+                self.invalidate_grid();
+                return;
+            }
         }
         if self.mods.shift && matches!(event.keysym, Keysym::Page_Up | Keysym::Page_Down) {
             let rows = isize::try_from(session.screen().size().0).unwrap();
@@ -244,11 +339,13 @@ impl AppState {
 
             return;
         }
+        let shortcut = event.keysym;
+        event.keysym = original;
         if let Some(bytes) = kitty_key(&event, self.mods, session.kitty_flags(), &self.key_layout) {
             return self.send_input(&bytes);
         }
         let bytes = encode(
-            event.keysym,
+            shortcut,
             event.utf8.as_deref(),
             self.mods,
             session.screen().application_cursor(),
@@ -350,6 +447,7 @@ impl KeyboardHandler for AppState {
             xkb::KEYMAP_FORMAT_TEXT_V1,
             xkb::KEYMAP_COMPILE_NO_FLAGS,
         );
+        self.key_layout.set_group(self.key_layout.group);
     }
     fn enter(
         &mut self,
@@ -400,7 +498,7 @@ impl KeyboardHandler for AppState {
             && !self.ws.confirm
             && self.ws.rename.is_none()
         {
-            match event.keysym {
+            match self.key_layout.shortcut(&event, self.mods) {
                 Keysym::C | Keysym::c => return self.copy_selection(serial),
                 Keysym::V | Keysym::v => return self.request_paste(),
                 _ => {}
@@ -430,7 +528,9 @@ impl KeyboardHandler for AppState {
             self.invalidate_grid();
         }
         self.mods = mods;
-        self.key_layout.group = layout;
+        if self.key_layout.group != layout {
+            self.key_layout.set_group(layout);
+        }
     }
 }
 delegate_seat!(AppState);
@@ -439,6 +539,36 @@ delegate_keyboard!(AppState);
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn ctrl_uses_logical_latin_keys_and_physical_non_latin_keys() {
+        let mods = Modifiers {
+            ctrl: true,
+            ..Default::default()
+        };
+        let layout = KeyLayout::default();
+        let mut event = KeyEvent {
+            time: 0,
+            raw_code: 46,
+            keysym: Keysym::j,
+            utf8: None,
+        };
+        assert_eq!(layout.shortcut(&event, mods), Keysym::j);
+        event.keysym = Keysym::from_char('с');
+        assert_eq!(layout.shortcut(&event, mods), Keysym::c);
+        assert_eq!(layout.shortcut(&event, Modifiers::default()), event.keysym);
+        for (ch, byte) in [
+            ('2', 0),
+            ('3', 27),
+            ('4', 28),
+            ('5', 29),
+            ('6', 30),
+            ('/', 31),
+            ('8', 127),
+        ] {
+            assert_eq!(encode(Keysym::from_char(ch), None, mods, false), [byte]);
+        }
+    }
+
     #[test]
     fn encodes_terminal_keys() {
         let plain = Modifiers::default();

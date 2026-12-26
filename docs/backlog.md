@@ -6,7 +6,7 @@ O escopo é reproduzir o [Metalterm 0.2.1 na revisão 6a4306a](https://github.co
 
 | Área | Próximo resultado verificável |
 |---|---|
-| Terminal | Testar atalhos Ctrl em layouts não latinos e conferir candidatos com IBus ou Fcitx5. |
+| Terminal | Conferir candidatos com IBus ou Fcitx5 e comparar a seleção de comandos multilinha com o MetalTerm. |
 | Sessão | Editar comandos multilinha na entrada fixa, recuperar o histórico do zsh e comparar cursor, exclusão e rodapé com os [três vídeos](referencia-visual.md). |
 | Abas e painéis | Completar menus e lista de abas, mover uma aba entre janelas mantendo a sessão e restaurar layouts com shells novos. |
 | Preferências | Abrir uma janela própria, restaurar padrões e importar temas. Conferir os [40 campos](metalterm-config.md) e registrar diferenças de plataforma. |
@@ -46,8 +46,8 @@ Seguimos o [modelo de configurações do Metalterm](https://github.com/pioner92/
 | T01 | Parcial | Após C01, tornar o histórico ajustável de 0 a 50.000 linhas, com 10.000 como alvo para instalações novas. Estreitar e alargar a janela durante `seq 10000` e texto longo com CJK. Preservar linhas lógicas, posição de leitura, cursor, seleção e tamanho informado por `stty size`. Medir memória com 0, 10 mil e 50 mil. |
 | T02 | Parcial | Validar tela principal/alternativa, regiões de rolagem, reset, respostas a consultas de cursor e modos, títulos OSC 0/1/2. O [E2E de saída sincronizada](e2e.md#saída-sincronizada) cobre DECSET 2026, consulta do modo e liberação após 150 ms. O [E2E de cores](e2e.md#cores-osc) cobre OSC 4/10/11/12 e restauração por painel. O E2E cobre Vim, less, tmux e SSH com e sem a entrada de terminfo. O [vttest em 80 colunas](e2e.md#controle-do-cursor-com-vttest) cobre movimentos, alinhamento, DSR e atributos primários. Falta verificar a troca para 132 colunas. |
 | T03 | Parcial | Medir células pela fonte, suportar fallback, negrito, itálico, decorações, grafemas combinados, emoji ZWJ e largura dupla. Exercitar o limite do atlas sem perder glifos, inclusive após zoom e troca de monitor. |
-| T04 | Parcial | Encaminhar mouse DECSET 1000/1002/1003, SGR 1006 e coordenadas em pixels 1016 quando solicitadas. O [E2E Wayland](e2e.md#teclado-kitty) cobre Ctrl+Enter com Kitty ativo e o retorno à entrada tradicional. Faltam testes com atalhos Ctrl em layouts não latinos e candidatos de IME para composição CJK. Ao sair da TUI, restaurar seleção e rolagem locais. |
-| T05 | Parcial | Completar seleção por palavra, linha, Shift+clique, Shift+setas, selecionar tudo, ir à seleção, topo/fim e menu contextual. Manter seleção estável durante saída e rolagem. Copiar texto de linhas quebradas sem anotações visuais. |
+| T04 | Parcial | Encaminhar mouse DECSET 1000/1002/1003, SGR 1006 e coordenadas em pixels 1016 quando solicitadas. O [E2E Wayland](e2e.md#teclado-kitty) cobre Ctrl+Enter com Kitty ativo e o retorno à entrada tradicional. O [teste de layouts](e2e.md#layouts-e-seleção) cobre Ctrl com XKB russo e texto em português. Após sair da TUI, a seleção e a rolagem voltam ao terminal. Falta validar candidatos de IME para composição CJK. |
+| T05 | Parcial | O [E2E de seleção](e2e.md#layouts-e-seleção) cobre arraste por palavra e linha, inversão de direção, Shift+clique, Shift+setas e entrada fixa de uma linha. Conferir comandos multilinha e cópia entre blocos sem decorações do prompt. |
 | T06 | Parcial | Arquivos por arrasto/colagem e imagens como caminhos temporários, com citação adequada ao shell em primeiro plano e limpeza em falhas. Separar OSC 52 da colagem manual. Testar escrita permitida e desativada, recusar leitura por OSC e verificar que colar não executa comandos por conta própria. |
 | R01 | Parcial | Atualizar apenas linhas e metadados alterados por buffer em voo. Instrumentar bytes enviados, glifos, tempo de CPU e GPU. Digitar um caractere sem reenviar o atlas inteiro. Em repouso estável, manter zero envios. Testar saída contínua, arrasto de janela e alternância de escala. |
 

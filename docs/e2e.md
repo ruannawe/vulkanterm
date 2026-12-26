@@ -26,6 +26,14 @@ O mesmo teste do Sway executa um script com a PTY em modo bruto. Ele consulta o 
 
 Os testes unitários cobrem as opções 1, 4 e 16 do MetalTerm, a identidade física de uma tecla com caractere cirílico, a composição de texto, as pilhas independentes por tela, o limite de oito níveis e o reset por RIS. As opções 2 (tipos de evento) e 8 (todas as teclas como sequências de escape) ficam desativadas.
 
+## Layouts e seleção
+
+Execute `nix-shell --run 'cargo test --locked --release -p vulkanterm --features e2e --test e2e -- --ignored --test-threads=1 keyboard_layouts selection_gestures'`. Os dois cenários usam o Weston e uma PTY em modo bruto.
+
+- `keyboard_layouts` injeta eventos com símbolos obtidos de mapas XKB russos e brasileiros. Com Ctrl, as posições de C, D e [ produzem os bytes 3, 4 e 27. Sem Ctrl, a sessão recebe `с` e `ç` em UTF-8. O teclado é simulado.
+- `selection_gestures` testa o arraste por palavras e linhas, a direção da seleção, Shift+seta e Shift+clique. Na entrada fixa, um clique triplo seleciona o comando sem o prompt. Shift+esquerda envia a seta normal à PTY em modo de aplicação. O programa move o cursor duas colunas e a seleção deve conter os dois caracteres percorridos.
+- Com `VT_TEST_TUIS=1`, o cenário `wayland_vulkan` verifica se a rolagem e uma nova seleção alcançam o conteúdo da tela principal depois de sair do tmux.
+
 ## Redimensionamento durante a saída
 
 O cenário `resize_during_output` usa o Weston em modo desktop. O aplicativo começa com 464 × 326 pixels lógicos e uma grade de 48 colunas e 14 linhas. O teste seleciona a primeira linha do histórico e mantém o mesmo processo em primeiro plano enquanto o Weston alterna dez vezes entre os estados de janela normal e maximizada.

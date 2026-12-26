@@ -12,10 +12,68 @@ use wayland_client::{protocol::wl_pointer::WlPointer, Connection, QueueHandle};
 // Row numbers span the entire retained buffer, independent of the viewport.
 type Position = (usize, u16);
 
+#[derive(Default, Clone, Copy, PartialEq)]
+enum Grain {
+    #[default]
+    Cell,
+    Word,
+    Line,
+}
+
+fn span(
+    screen: &vt_shell::Screen,
+    row: u16,
+    col: u16,
+    grain: Grain,
+    start: u16,
+) -> Option<(u16, u16)> {
+    let last = screen.size().1 - 1;
+    let class = |mut c| {
+        if c > start
+            && screen
+                .cell(row, c)
+                .is_some_and(|v| v.is_wide_continuation())
+        {
+            c -= 1;
+        }
+        match screen
+            .cell(row, c)
+            .and_then(|v| v.contents().chars().next())
+        {
+            None | Some(' ') => 0,
+            Some(ch) if ch.is_alphanumeric() || "_-./~+:@".contains(ch) => 1,
+            _ => 2,
+        }
+    };
+    let mut lo = col.max(start);
+    let mut hi = lo;
+    match grain {
+        Grain::Cell => {}
+        Grain::Word => {
+            let target = class(lo);
+            while lo > start && class(lo - 1) == target {
+                lo -= 1;
+            }
+            while hi < last && class(hi + 1) == target {
+                hi += 1;
+            }
+        }
+        Grain::Line => {
+            lo = (start..=last).find(|&c| class(c) != 0)?;
+            hi = (lo..=last).rev().find(|&c| class(c) != 0)?;
+        }
+    }
+    Some((lo, hi))
+}
+
 #[derive(Default)]
 pub struct Selection {
     anchor: Option<Position>,
     keyboard: bool,
+    grain: Grain,
+    span_end: Option<Position>,
+    reversed: bool,
+    dock_anchor: Option<Position>,
     range: Option<(Position, Position)>,
 }
 
@@ -46,6 +104,27 @@ impl Selection {
         }
     }
 
+    fn fixed_edge(&self) -> Option<Position> {
+        self.range
+            .map(|(lo, hi)| if self.reversed { hi } else { lo })
+    }
+
+    pub fn arm_dock(&mut self, s: &vt_shell::Screen) -> bool {
+        if self.present() && self.dock_anchor.is_none() {
+            return false;
+        }
+        let (row, col) = s.cursor_position();
+        let Some(start) = s.input_start(row) else {
+            return false;
+        };
+        if s.scrollback() != 0 || s.row_wrapped(row) || col < start {
+            return false;
+        }
+        self.dock_anchor
+            .get_or_insert((s.viewport_index() + usize::from(row), col));
+        true
+    }
+
     pub fn move_end(
         &mut self,
         s: &vt_shell::Screen,
@@ -57,7 +136,7 @@ impl Selection {
         let (r, c) = s.cursor_position();
         let a = self
             .anchor
-            .or_else(|| self.range.map(|r| r.0))
+            .or_else(|| self.fixed_edge())
             .unwrap_or((s.viewport_index() + usize::from(r), c.min(cols - 1)));
         let mut pos = self
             .range
@@ -73,6 +152,23 @@ impl Selection {
         self.extend(pos);
     }
     pub fn prune(&mut self, screen: &vt_shell::Screen) {
+        if let Some((line, anchor)) = self.dock_anchor {
+            let (row, col) = screen.cursor_position();
+            if screen.scrollback() == 0 {
+                if screen.viewport_index() + usize::from(row) != line
+                    || screen
+                        .input_start(row)
+                        .is_none_or(|start| start > anchor.min(col))
+                    || screen.row_wrapped(row)
+                {
+                    *self = Self::default();
+                    return;
+                }
+                self.range =
+                    (anchor != col).then(|| ((line, anchor.min(col)), (line, anchor.max(col) - 1)));
+                self.reversed = col < anchor;
+            }
+        }
         let rows = screen.retained_rows();
         if self.anchor.is_some_and(|a| !rows.contains(&a.0))
             || self
@@ -92,10 +188,14 @@ impl Selection {
             self.range.map(|r| r.0),
             self.range.map(|r| r.1),
             self.anchor,
+            self.span_end,
+            self.dock_anchor,
         ];
         session.resize_marked(rows, cols, &mut marks)?;
         self.range = marks[0].zip(marks[1]);
         self.anchor = marks[2];
+        self.span_end = marks[3];
+        self.dock_anchor = marks[4];
         Ok(())
     }
     pub fn contains(&self, pos: Position) -> bool {
@@ -109,6 +209,7 @@ impl Selection {
 
     fn extend(&mut self, pos: Position) -> bool {
         let Some(a) = self.anchor else { return false };
+        self.reversed = pos < a;
         let next = Some((a.min(pos), a.max(pos)));
         if self.range == next {
             return false;
@@ -463,7 +564,11 @@ impl AppState {
             self.invalidate_grid();
             return;
         }
-        let mark = (screen.viewport_index() + usize::from(pos.0), pos.1);
+        let start = view.input(screen, pos.0).unwrap_or(0);
+        let mark = (
+            screen.viewport_index() + usize::from(pos.0),
+            pos.1.max(start),
+        );
         match kind {
             Press {
                 button: BTN_LEFT,
@@ -471,9 +576,12 @@ impl AppState {
                 ..
             } => {
                 if self.mods.shift {
-                    if let Some((a, _)) = self.active.selection.range {
-                        self.active.selection.keyboard = false;
-                        self.active.selection.anchor = Some(a);
+                    if let Some(a) = self.active.selection.fixed_edge() {
+                        self.clicks = None;
+                        self.active.selection = Selection {
+                            anchor: Some(a),
+                            ..Default::default()
+                        };
                         self.active.selection.extend(mark);
                         self.invalidate_grid();
                         return;
@@ -485,28 +593,21 @@ impl AppState {
                 };
                 self.clicks = Some((*time, pos, n));
                 if n > 1 {
-                    let (r, c) = pos;
-                    let (mut a, mut b) = (0, area.w - 1);
-                    if n == 2 {
-                        let blank = |i| {
-                            screen.cell(r, i).is_none_or(|v| {
-                                v.contents().trim().is_empty() && !v.is_wide_continuation()
-                            })
+                    let grain = if n == 2 { Grain::Word } else { Grain::Line };
+                    self.active.selection =
+                        if let Some((lo, hi)) = span(screen, pos.0, pos.1, grain, start) {
+                            let a = (mark.0, lo);
+                            let b = (mark.0, hi);
+                            Selection {
+                                anchor: Some(a),
+                                span_end: Some(b),
+                                grain,
+                                range: Some((a, b)),
+                                ..Default::default()
+                            }
+                        } else {
+                            Selection::default()
                         };
-                        a = c;
-                        b = c;
-                        while a > 0 && blank(a - 1) == blank(c) {
-                            a -= 1
-                        }
-                        while b + 1 < area.w && blank(b + 1) == blank(c) {
-                            b += 1
-                        }
-                    }
-                    self.active.selection = Selection {
-                        anchor: None,
-                        keyboard: false,
-                        range: Some(((mark.0, a), (mark.0, b))),
-                    };
                     self.invalidate_grid();
                     return;
                 }
@@ -517,14 +618,23 @@ impl AppState {
             | Release {
                 button: BTN_LEFT, ..
             } if !self.active.selection.keyboard && self.active.selection.anchor.is_some() => {
-                if (self.active.selection.anchor != Some(mark)
-                    || self.active.selection.range.is_some())
-                    && self.active.selection.extend(mark)
-                {
-                    self.invalidate_grid();
+                let sel = &mut self.active.selection;
+                let before = sel.range;
+                if let (Some(a), Some(b)) = (sel.anchor, sel.span_end) {
+                    if let Some((lo, hi)) = span(screen, pos.0, pos.1, sel.grain, start) {
+                        let head = (mark.0, lo);
+                        sel.reversed = head < a;
+                        sel.range = Some((a.min(head), b.max((mark.0, hi))));
+                    }
+                } else if sel.anchor != Some(mark) || sel.range.is_some() {
+                    sel.extend(mark);
                 }
                 if matches!(kind, Release { .. }) {
-                    self.active.selection.anchor = None;
+                    sel.anchor = None;
+                    sel.span_end = None;
+                }
+                if before != sel.range {
+                    self.invalidate_grid();
                 }
             }
             Axis { vertical, .. } => {
@@ -659,6 +769,21 @@ mod tests {
     }
 
     #[test]
+    fn word_and_line_bounds_follow_terminal_tokens() {
+        let mut p = vt100::Parser::new(3, 40, 0);
+        p.process("  (user@host:/tmp/界.txt)   \r\n  ".as_bytes());
+        let s = p.screen();
+        let (a, b) = span(s, 0, 19, Grain::Word, 0).unwrap();
+        assert_eq!(
+            s.selection_text((0, a), (0, b)).unwrap(),
+            "user@host:/tmp/界.txt"
+        );
+        assert_eq!(span(s, 0, 2, Grain::Word, 0), Some((2, 2)));
+        assert_eq!(span(s, 0, 0, Grain::Line, 0), Some((2, b + 1)));
+        assert_eq!(span(s, 1, 0, Grain::Line, 0), None);
+    }
+
+    #[test]
     fn selection_tracks_scrolling() {
         let mut p = vt100::Parser::new(3, 10, 20);
         p.process(b"a\r\nb\r\nc");
@@ -666,6 +791,7 @@ mod tests {
             anchor: None,
             keyboard: false,
             range: Some(((1, 0), (1, 0))),
+            ..Default::default()
         };
         p.process(b"\r\nd");
         sel.prune(p.screen());
@@ -705,6 +831,7 @@ mod tests {
             anchor: Some((2, 0)),
             keyboard: false,
             range: None,
+            ..Default::default()
         };
         assert!(selection.extend((0, 2)));
         assert_eq!(selection.text(parser.screen()).unwrap(), "cdeFG\n界");

@@ -66,13 +66,13 @@ Bash, Zsh, and Fish have built-in session integrations. Nushell uses its native 
 
 Right-click a pane to open its [context menu](docs/visual/context.png). Copy, paste, split in any direction, or clear the buffer. Use ↑ and ↓ to navigate, Enter to choose, and Esc to dismiss. When an application captures the mouse, use Shift+right-click for the terminal menu.
 
-Drag to select, double-click a word, or triple-click a line. Scroll while dragging to select across multiple screens. On the main grid, selections follow text as it wraps on resize. If either endpoint falls out of retained history, the selection clears. Shift+click and Shift+Arrow extend a selection. Hold Shift to select when a terminal application captures the mouse. Ctrl+click opens HTTP(S) links with `xdg-open`.
+Drag to select, double-click a word, or triple-click a line. Keep dragging after a double or triple click to extend by whole words or lines. Paths and addresses such as `user@host:/tmp/a-b` stay together. Scroll while dragging to select across multiple screens. On the main grid, selections follow text as it wraps on resize. If either endpoint falls out of retained history, the selection clears. Shift+click and Shift+Arrow extend a selection from its original anchor. In a single-line input dock with shell integration, Shift+Left and Shift+Right follow the cursor reported by the shell. Hold Shift to select when a terminal application captures the mouse. Ctrl+click opens HTTP(S) links with `xdg-open`.
 
 In full-screen programs such as `less`, scrolling sends arrow keys unless the program captures the mouse or disables alternate scrolling. In the shell, scrolling moves through the terminal history.
 
 On Wayland compositors with `text-input-v3`, the terminal, Find, command palette, and tab rename field show an underlined preview while you compose text. The shell receives only confirmed text. VulkanTerm shares the contents of these three editable fields with the input method and keeps the terminal grid private. Dead keys use the system XKB compose table even without the Wayland extension.
 
-Ctrl+C and Ctrl+D reach the running program. Ctrl+D at an empty prompt can exit the shell. Paste accepts up to 1 MiB of UTF-8 text and converts line breaks and tabs to spaces unless the application enables bracketed paste.
+Ctrl+C and Ctrl+D reach the running program. With a non-Latin keyboard layout, Ctrl shortcuts use the physical US key positions. Applications using Kitty key disambiguation still receive the layout character. Ctrl+D at an empty prompt can exit the shell. Paste accepts up to 1 MiB of UTF-8 text and converts line breaks and tabs to spaces unless the application enables bracketed paste.
 
 ### Kitty keyboard protocol
 

@@ -121,6 +121,10 @@ impl Probe {
                         | "SYNC_TIMEOUT"
                         | "SYNC_FINAL"
                         | "SYNC_EXIT"
+                        | "LAYOUT_READY"
+                        | "LAYOUT_DONE"
+                        | "SELECT_READY"
+                        | "SELECT_DONE"
                 ) {
                     eprintln!("pty {line}");
                 }
@@ -203,6 +207,112 @@ impl crate::AppState {
             utf8: None,
         };
         match command {
+            "select-grains" => {
+                let grid = self.grid();
+                let session = self.active.session.as_ref().unwrap();
+                let view = grid.view(
+                    self.ws.layout(grid.area())[0].1,
+                    session,
+                    self.window_pixels(),
+                );
+                let dock = view.dock.unwrap();
+                let point = |row, col| {
+                    let (x, y) = view.origin(row, col);
+                    (
+                        (x + view.cell / 2) as f64 / grid.scale as f64,
+                        (y + view.pitch / 2) as f64 / grid.scale as f64,
+                    )
+                };
+                let mut time = 0;
+                let mut gesture = |state: &mut Self, clicks: u32, from, to| {
+                    time += 500;
+                    for i in 1..=clicks {
+                        state.pointer_event(
+                            from,
+                            &Event::Press {
+                                time,
+                                button: BTN_LEFT,
+                                serial: 0,
+                            },
+                        );
+                        let end = if i == clicks { to } else { from };
+                        state.pointer_event(end, &Event::Motion { time: time + 1 });
+                        state.pointer_event(
+                            end,
+                            &Event::Release {
+                                time: time + 2,
+                                button: BTN_LEFT,
+                                serial: 0,
+                            },
+                        );
+                        time += 30;
+                    }
+                };
+                let check = |state: &Self, expected: &str| {
+                    assert_eq!(
+                        state
+                            .active
+                            .selection
+                            .text(state.active.session.as_ref().unwrap().screen())
+                            .as_deref(),
+                        Some(expected)
+                    );
+                };
+                gesture(self, 2, point(0, 3), point(0, 3));
+                check(self, "/tmp/a-b");
+                gesture(self, 2, point(0, 3), point(0, 13));
+                check(self, "/tmp/a-b, beta");
+                gesture(self, 2, point(0, 13), point(0, 3));
+                check(self, "/tmp/a-b, beta");
+                self.mods.shift = true;
+                self.key(key(Keysym::Right));
+                check(self, "tmp/a-b, beta");
+                gesture(self, 1, point(0, 5), point(0, 5));
+                check(self, "a-b, beta");
+                self.mods.shift = false;
+                gesture(self, 3, point(1, 4), point(0, 6));
+                check(self, "/tmp/a-b, beta\n  second");
+                gesture(self, 3, point(dock, 3), point(dock, 3));
+                check(self, "echo hello");
+                self.clear_selection();
+                self.mods.shift = true;
+                self.key(key(Keysym::Left));
+                self.mods.shift = false;
+                eprintln!("selection gestures verified");
+            }
+            "select-caret" => {
+                let screen = self.active.session.as_ref().unwrap().screen();
+                assert_eq!(self.active.selection.text(screen).as_deref(), Some("lo"));
+                eprintln!("dock caret verified");
+                self.send_input(b"\r");
+            }
+            "layouts" => {
+                let old = std::mem::replace(
+                    &mut self.key_layout,
+                    crate::keyboard::KeyLayout::test_group(1),
+                );
+                for (raw_code, expected, ctrl) in [
+                    (46, 'с', true),
+                    (32, 'в', true),
+                    (26, 'х', true),
+                    (46, 'с', false),
+                    (39, 'ç', false),
+                ] {
+                    if expected == 'ç' {
+                        self.key_layout = crate::keyboard::KeyLayout::test_group(2);
+                    }
+                    let ch = self.key_layout.test_char(raw_code);
+                    assert_eq!(ch, expected);
+                    self.mods.ctrl = ctrl;
+                    self.key(KeyEvent {
+                        raw_code,
+                        keysym: Keysym::from_char(ch),
+                        utf8: Some(ch.to_string()),
+                        time: 0,
+                    });
+                }
+                self.key_layout = old;
+            }
             "hover" => {
                 self.mods.ctrl = true;
                 self.pointer_event((20., 54.), &Event::Motion { time: 1 });
@@ -634,6 +744,15 @@ impl crate::AppState {
                     self.active.session.as_ref().unwrap().screen().scrollback(),
                     0
                 );
+                self.select_all();
+                let screen = self.active.session.as_ref().unwrap().screen();
+                assert!(self
+                    .active
+                    .selection
+                    .text(screen)
+                    .unwrap()
+                    .contains("PRIMARY_BUFFER"));
+                self.clear_selection();
                 eprintln!("local scroll restored");
             }
             "quit-less" => {

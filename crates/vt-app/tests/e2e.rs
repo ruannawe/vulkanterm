@@ -994,3 +994,72 @@ printf '\033[2J\033[HSYNC_EXIT\r\n'
     wait_for("sync shell exit", || app.0.try_wait().unwrap().is_some());
     assert!(app.0.wait().unwrap().success());
 }
+
+#[test]
+#[ignore = "requires Weston and Vulkan"]
+fn keyboard_layouts() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("vulkanterm-layouts");
+    fs::create_dir_all(&out).unwrap();
+    let _weston = start_weston(root, &out, "--shell=kiosk");
+    fs::write(
+        root.join("layout.sh"),
+        r#"set -e
+saved=$(stty -g)
+trap 'stty "$saved"' EXIT
+stty raw -echo
+printf '\033[?1h\033[2J\033[HLAYOUT_READY'
+timeout --foreground 5 dd bs=1 count=7 of=bytes 2>/dev/null
+printf '\033[2J\033[HLAYOUT_DONE\r\n'
+"#,
+    )
+    .unwrap();
+    let mut app = start_app(root, &out, 0);
+    let mut input = app.0.stdin.take().unwrap();
+    writeln!(input, "sh layout.sh").unwrap();
+    wait_frame(&mut app, &out, "pty LAYOUT_READY");
+    writeln!(input, "@probe:layouts").unwrap();
+    wait_frame(&mut app, &out, "pty LAYOUT_DONE");
+    assert_eq!(
+        fs::read(root.join("bytes")).unwrap(),
+        "\x03\x04\x1bсç".as_bytes()
+    );
+    writeln!(input, "exit").unwrap();
+    wait_for("layout shell exit", || app.0.try_wait().unwrap().is_some());
+    assert!(app.0.wait().unwrap().success());
+}
+
+#[test]
+#[ignore = "requires Weston and Vulkan"]
+fn selection_gestures() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("vulkanterm-selection");
+    fs::create_dir_all(&out).unwrap();
+    let _weston = start_weston(root, &out, "--shell=kiosk");
+    fs::write(root.join("select.sh"),r#"set -e
+saved=$(stty -g)
+trap 'stty "$saved"' EXIT
+stty raw -echo
+printf '\033[?1h\033[2J\033[H/tmp/a-b, beta\r\n  second\r\nSELECT_READY\r\n\033]133;A\007PS> \033]133;B\007echo hello'
+timeout --foreground 5 dd bs=1 count=3 of=arrow 2>/dev/null
+printf '\033[2D\0337\033[3;1HSELECT_DONE\033[K\0338'
+timeout --foreground 5 dd bs=1 count=1 >/dev/null 2>&1
+"#).unwrap();
+    let mut app = start_app(root, &out, 0);
+    let mut input = app.0.stdin.take().unwrap();
+    writeln!(input, "sh select.sh").unwrap();
+    wait_frame(&mut app, &out, "pty SELECT_READY");
+    writeln!(input, "@probe:select-grains").unwrap();
+    wait_frame(&mut app, &out, "selection gestures verified");
+    wait_frame(&mut app, &out, "pty SELECT_DONE");
+    assert_eq!(fs::read(root.join("arrow")).unwrap(), b"\x1bOD");
+    writeln!(input, "@probe:select-caret").unwrap();
+    wait_frame(&mut app, &out, "dock caret verified");
+    writeln!(input, "exit").unwrap();
+    wait_for("selection shell exit", || {
+        app.0.try_wait().unwrap().is_some()
+    });
+    assert!(app.0.wait().unwrap().success());
+}
