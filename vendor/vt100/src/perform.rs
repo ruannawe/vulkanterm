@@ -207,6 +207,9 @@ impl<CB: crate::callbacks::Callbacks> vte::Perform for WrappedScreen<CB> {
 
     fn osc_dispatch(&mut self, params: &[&[u8]], _bel_terminated: bool) {
         match params {
+            [b"4" | b"10" | b"11" | b"12" | b"104" | b"110" | b"111" | b"112", ..] => {
+                self.callbacks.osc_color(&mut self.screen, params, _bel_terminated);
+            }
             [b"8", _, url @ ..] => {
                 self.screen.set_link(&url.join(&b';'));
             }

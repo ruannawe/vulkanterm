@@ -333,6 +333,12 @@ impl AppState {
             self.background = rgba(p[0], self.background.a);
             self.foreground = rgba(p[1], 1.);
         }
+        let palette = self.terminal_palette();
+        for pane in std::iter::once(&mut self.active).chain(self.ws.hidden.values_mut()) {
+            if let Some(session) = &mut pane.session {
+                session.set_palette(palette);
+            }
+        }
     }
 }
 #[cfg(test)]

@@ -257,7 +257,7 @@ impl AppState {
             .as_ref()
             .and_then(Session::cwd)
             .unwrap_or(std::env::current_dir()?);
-        let session = Session::spawn_in(
+        let mut session = Session::spawn_in(
             &shell,
             rows,
             cols,
@@ -265,6 +265,7 @@ impl AppState {
             &dir,
             move |chunk| tx.send(chunk).is_ok(),
         )?;
+        session.set_palette(self.terminal_palette());
         let source =
             self.handle
                 .insert_source(rx, move |event, _, state| match event {

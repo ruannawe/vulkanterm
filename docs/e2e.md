@@ -34,6 +34,12 @@ Execute `nix-shell --run 'cargo test --locked --release -p vulkanterm --features
 
 Com a margem superior na linha 4 e a origem relativa ativa, a consulta de posição agora retorna linha 5 para o cursor na linha física 8. O teste também verifica o estado do terminal, os atributos primários, as bordas de asteriscos e sinais de mais, o quadro de letras E, a quebra automática e o posicionamento com zeros à esquerda. As duas passagens usam 80 colunas e 24 linhas. A alternância para 132 colunas fica fora deste cenário.
 
+## Cores OSC
+
+O cenário `wayland_vulkan` usa três painéis no Weston. Um script no painel inferior direito muda a cor ANSI 1, o texto, o fundo e o cursor por OSC 4, 10, 11 e 12. O teste lê as respostas da PTY com GNU `timeout --foreground` e `dd`, confere os bytes e compara as capturas `osc.png` e `osc-reset.png` antes e depois de OSC 104, 110, 111 e 112. Os dois painéis vizinhos devem manter o fundo original.
+
+Os [testes do parser](../crates/vt-shell/src/colors.rs) cobrem consultas fragmentadas, terminadores BEL e ST, formatos `#RRGGBB` e `rgb:`, entradas inválidas, restauração seletiva e mudança do tema de base. Como na referência, os índices 16 a 255 são somente para consulta. OSC 12 afeta o cursor da grade. A entrada fixa mantém seu próprio cursor.
+
 ## SSH e terminfo
 
 Execute `nix-shell --run 'cargo test --locked --release -p vulkanterm --features e2e --test e2e -- ssh_terminfo --ignored --nocapture'` como usuário comum. O teste requer OpenSSH, ncurses, Bubblewrap e suporte a namespaces de usuário sem privilégios.

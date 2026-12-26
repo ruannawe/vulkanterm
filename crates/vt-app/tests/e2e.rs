@@ -268,6 +268,8 @@ line_height = 1.4
                 | "shatter.png"
                 | "word.png"
                 | "scrolled.png"
+                | "osc.png"
+                | "osc-reset.png"
                 | "split.png"
                 | "theme.png"
                 | "context.png"
@@ -322,6 +324,20 @@ line_height = 1.4
                 "dock.png" => {
                     assert_ne!(pixel(400, 398), pixel(400, 395), "missing dock rule");
                     assert_ne!(pixel(400, 446), pixel(400, 445), "missing status rule");
+                }
+                "osc.png" | "osc-reset.png" => {
+                    let base = [11, 11, 15];
+                    assert_eq!(pixel(200, 300), base);
+                    assert_eq!(pixel(700, 140), base);
+                    let changed = name == "osc.png";
+                    assert_eq!(pixel(700, 360), if changed { [18, 52, 86] } else { base });
+                    for rgb in [[19, 180, 106], [245, 53, 153], [55, 220, 255]] {
+                        let count = (250..444)
+                            .flat_map(|y| (400..800).map(move |x| (x, y)))
+                            .filter(|&(x, y)| pixel(x, y) == rgb)
+                            .count();
+                        assert_eq!(count > 4, changed, "{name} {rgb:?} {count}");
+                    }
                 }
                 "split.png" => {
                     assert_ne!(pixel(399, 200), pixel(398, 200));
@@ -435,9 +451,33 @@ line_height = 1.4
     snapshot(&mut app, "search");
     writeln!(app.0.stdin.as_mut().unwrap(), "@probe:palette").unwrap();
     marker("palette live");
+    // Read the actual PTY replies before painting the test pattern. Keep the
+    // same cells on screen across the reset to exercise repainting.
+    let replies=b"\x1b]4;1;rgb:1313/b4b4/6a6a\x07\x1b]10;rgb:f5f5/3535/9999\x07\x1b]11;rgb:1212/3434/5656\x1b\\\x1b]12;rgb:3737/dcdc/ffff\x07";
+    fs::write(
+        root.join("osc.sh"),
+        format!(
+            r#"set -e
+saved=$(stty -g)
+trap 'stty "$saved"' EXIT
+stty raw -echo
+printf '\033]4;1;#13b46a\007\033]10;#f53599\007\033]11;#123456\007\033]12;#37dcff\007'
+printf '\033]4;1;?\007\033]10;?\007\033]11;?\033\\\033]12;?\007'
+timeout --foreground 4 dd bs=1 count={} of=osc.reply 2>/dev/null
+stty "$saved"
+printf '\033[2J\033[H\033[41m      \033[0m\nOSC_READY\n'
+read -r step
+printf '\033]104;1\007\033]110\007\033]111\007\033]112\007OSC_RESET\n'
+"#,
+            replies.len()
+        ),
+    )
+    .unwrap();
     for (cmd, expected) in [
         ("@probe:tabs", "pty TAB_OK"),
         ("@probe:split", "pty 10 42"),
+        ("sh osc.sh", "pty OSC_READY"),
+        ("", "pty OSC_RESET"),
         ("@probe:drag", "drag restored"),
         ("@probe:cancel", "cancelled"),
         ("exit", "closed 3"),
@@ -465,6 +505,11 @@ line_height = 1.4
                 snapshot(&mut app, "tabs")
             }
             "@probe:split" => snapshot(&mut app, "split"),
+            "sh osc.sh" => {
+                assert_eq!(fs::read(root.join("osc.reply")).unwrap(), replies);
+                snapshot(&mut app, "osc");
+            }
+            "" => snapshot(&mut app, "osc-reset"),
             "@probe:context" => snapshot(&mut app, "context"),
             "@probe:server-frame" => snapshot(&mut app, "server"),
             "@probe:client-frame" => snapshot(&mut app, "client"),

@@ -1,5 +1,7 @@
 //! PTY session, VT screen and shell integration.
+mod colors;
 mod integration;
+pub use colors::{Colors, Palette};
 
 /// High-level semantic events extracted from the PTY stream (Phase 2).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,6 +30,7 @@ use std::{
 pub use vt100::{Color, MouseProtocolEncoding, MouseProtocolMode, Screen};
 #[derive(Default)]
 struct Hooks {
+    colors: Colors,
     title: Option<String>,
     replies: Vec<u8>,
     status: Status,
@@ -45,6 +48,9 @@ pub struct Status {
     pub title: String,
 }
 impl vt100::Callbacks for Hooks {
+    fn osc_color(&mut self, _: &mut Screen, params: &[&[u8]], bel: bool) {
+        self.colors.osc(params, bel, &mut self.replies);
+    }
     fn audible_bell(&mut self, _: &mut Screen) {
         self.status.notice = "BEL".into();
     }
@@ -210,6 +216,13 @@ fn size(rows: u16, cols: u16) -> PtySize {
 }
 
 impl Session {
+    pub fn set_palette(&mut self, palette: Palette) {
+        self.parser.callbacks_mut().colors.base = palette;
+    }
+    pub fn colors(&self) -> &Colors {
+        &self.parser.callbacks().colors
+    }
+
     pub fn spawn(
         shell: &std::ffi::OsStr,
         rows: u16,

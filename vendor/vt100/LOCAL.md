@@ -11,3 +11,5 @@ DEC private mode 1007 defaults to enabled. DECSET and DECRST toggle it, and both
 Wide characters that wrap one column early after occupied cells preserve the logical line during copy and reflow. In a single-row pane the previous row is already in scrollback when wrapping, so the wrap flag is recorded there if retained. The vt-shell tests cover both cases during resize.
 
 The vttest regression covers HVP, IND, NEL and DECALN. Cursor reports account for the active origin and clamp pending wrap to the last column. Changing scrolling margins homes the cursor according to origin mode. Backspace and cursor left cancel pending wrap before moving.
+
+The OSC color callback forwards BEL versus ST termination to vt-shell so replies use the same terminator. The default callback delegates to unhandled_osc. Each PTY owns its color overrides outside the screen model.

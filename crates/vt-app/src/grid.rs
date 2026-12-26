@@ -69,24 +69,27 @@ pub(crate) fn rgb(c: RgbaColor) -> [u8; 3] {
     [c.r, c.g, c.b].map(|v| (v * 255.0).round() as u8)
 }
 
-fn palette(color: Color) -> Option<[u8; 3]> {
-    const ANSI: [u32; 16] = [
-        0x171b24, 0xbf616a, 0xa3be8c, 0xebcb8b, 0x81a1c1, 0xb48ead, 0x88c0d0, 0xd8dee9, 0x596375,
-        0xff8088, 0xbae8a1, 0xffdf94, 0x92caff, 0xdfa6d8, 0x9eeef0, 0xffffff,
-    ];
-    Some(match color {
-        Color::Default => return None,
-        Color::Rgb(r, g, b) => [r, g, b],
-        Color::Idx(i @ 0..=15) => {
-            let [_, r, g, b] = ANSI[i as usize].to_be_bytes();
-            [r, g, b]
+impl AppState {
+    pub fn terminal_palette(&self) -> vt_shell::Palette {
+        const ANSI: [u32; 16] = [
+            0x171b24, 0xbf616a, 0xa3be8c, 0xebcb8b, 0x81a1c1, 0xb48ead, 0x88c0d0, 0xd8dee9,
+            0x596375, 0xff8088, 0xbae8a1, 0xffdf94, 0x92caff, 0xdfa6d8, 0x9eeef0, 0xffffff,
+        ];
+        let theme = self.theme();
+        let foreground = rgb(self.foreground);
+        vt_shell::Palette {
+            foreground,
+            background: rgb(self.background),
+            cursor: if self.typography.cursor == "block" {
+                foreground
+            } else {
+                theme.map_or(foreground, |i| themes::color(themes::THEMES[i].1[3]))
+            },
+            ansi: std::array::from_fn(|n| {
+                theme.map_or_else(|| themes::color(ANSI[n]), |i| themes::ansi(i, n as u8))
+            }),
         }
-        Color::Idx(i @ 16..=231) => {
-            let n = i - 16;
-            [n / 36, n / 6 % 6, n % 6].map(|v| if v == 0 { 0 } else { 55 + 40 * v })
-        }
-        Color::Idx(i) => [8 + (i - 232) * 10; 3],
-    })
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -266,10 +269,7 @@ impl AppState {
         let role = |idx: usize, default: [u8; 3]| {
             theme.map_or(default, |i| themes::color(themes::THEMES[i].1[idx]))
         };
-        let resolve = |color| match (theme, color) {
-            (Some(i), Color::Idx(idx @ 0..=15)) => Some(themes::ansi(i, idx)),
-            _ => palette(color),
-        };
+        let mut pane_backgrounds = Vec::new();
         let mut ink = Vec::new();
         let mut fills = Vec::new();
         let mut lines = Vec::new();
@@ -289,6 +289,14 @@ impl AppState {
             };
             let session = pane.session.as_ref().unwrap();
             let screen = session.screen();
+            let colors = session.colors();
+            let foreground = colors.foreground.unwrap_or(rgb(self.foreground));
+            let background = colors.background.unwrap_or(rgb(self.background));
+            let resolve = |color| match color {
+                Color::Default => None,
+                Color::Idx(i) => Some(colors.indexed(i)),
+                Color::Rgb(r, g, b) => Some([r, g, b]),
+            };
             let mut view = grid.view(area, session, self.window_pixels());
             if focused {
                 view.first += scroll;
@@ -300,6 +308,13 @@ impl AppState {
             }
             let origin = |r, c: u16| view.display(screen, r, c);
             let [x, y, right, bottom] = view.bounds;
+            if let Some(color) = colors.background {
+                let height = bottom - y - (FOOTER as f32 * grid.scale).round() as i32;
+                if height > 0 {
+                    pane_backgrounds.push((x, y, (right - x) as u16, height as u16, color));
+                }
+            }
+            let cursor_color = colors.cursor.filter(|_| view.dock.is_none());
             let line = crate::chrome::mix(rgb(self.background), rgb(self.foreground), 0.08);
             let stroke = grid.scale.round().max(1.) as u16;
             if area.x > 0 {
@@ -407,11 +422,12 @@ impl AppState {
                         Color::Idx(i @ 0..=7) if cell.bold() => Color::Idx(i + 8),
                         other => other,
                     });
+                    fg = fg.or(colors.foreground);
                     let mut bg = resolve(cell.bgcolor());
                     if cell.inverse() {
                         (fg, bg) = (
-                            Some(bg.unwrap_or(rgb(self.background))),
-                            Some(fg.unwrap_or(rgb(self.foreground))),
+                            Some(bg.unwrap_or(background)),
+                            Some(fg.unwrap_or(foreground)),
                         );
                     }
                     if pane
@@ -439,8 +455,8 @@ impl AppState {
                         && screen.scrollback() == 0
                         && screen.cursor_position() == (r, c)
                     {
-                        fg = Some(rgb(self.background));
-                        bg = Some(rgb(self.foreground));
+                        fg = Some(background);
+                        bg = Some(cursor_color.unwrap_or(rgb(self.foreground)));
                     }
                     if let Some(color) = bg {
                         fills.push((x, y, width, color));
@@ -475,8 +491,8 @@ impl AppState {
                                 fg
                             } else {
                                 Some(crate::chrome::mix(
-                                    rgb(self.background),
-                                    fg.unwrap_or(rgb(self.foreground)),
+                                    background,
+                                    fg.unwrap_or(foreground),
                                     0.54,
                                 ))
                             },
@@ -500,7 +516,7 @@ impl AppState {
                     logical(grid.height.into()).max(1),
                 ]);
                 if !screen.hide_cursor() && screen.scrollback() == 0 {
-                    cursor = Some(point);
+                    cursor = Some((point, cursor_color));
                 }
             }
         }
@@ -520,6 +536,9 @@ impl AppState {
                         (self.material.sheen * 100.) as u8,
                     ],
                 );
+            }
+            for (x, y, w, h, color) in pane_backgrounds {
+                batch.rectangle(x, y, w, h, Some(color));
             }
             for (x, y, width, color) in fills {
                 batch.rectangle(x, y, width, grid.height, Some(color));
@@ -547,14 +566,14 @@ impl AppState {
         if cursor.is_none() || self.typography.cursor == "block" {
             self.cursor.reset();
         }
-        if let Some(point) = cursor {
+        if let Some((point, override_color)) = cursor {
             let (x, y) = self.cursor.sample(point, &self.motion, now);
             #[cfg(feature = "e2e")]
             if self.probe.as_ref().is_some_and(|p| p.check_caret) {
                 assert_eq!((x, y), point, "caret lagged behind the PTY edit");
                 eprintln!("caret aligned {}", screen.cursor_position().1);
             }
-            let cursor_tint = theme.map(|_| role(3, [255, 180, 110]));
+            let cursor_tint = override_color.or_else(|| theme.map(|_| role(3, [255, 180, 110])));
             match self.typography.cursor.as_str() {
                 "underline" => {
                     batch.rectangle(x, y + grid.height as i32 - 2, grid.width, 2, cursor_tint)
@@ -591,8 +610,8 @@ mod tests {
 
     #[test]
     fn ansi_cube_and_grayscale() {
-        assert_eq!(palette(Color::Idx(196)), Some([255, 0, 0]));
-        assert_eq!(palette(Color::Idx(255)), Some([238; 3]));
-        assert_eq!(palette(Color::Default), None);
+        let colors = vt_shell::Colors::default();
+        assert_eq!(colors.indexed(196), [255, 0, 0]);
+        assert_eq!(colors.indexed(255), [238; 3]);
     }
 }

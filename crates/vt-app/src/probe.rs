@@ -107,6 +107,8 @@ impl Probe {
                         | "SSH_FALLBACK"
                         | "SSH_DONE"
                         | "VTTEST_DONE"
+                        | "OSC_READY"
+                        | "OSC_RESET"
                 ) {
                     eprintln!("pty {line}");
                 }
