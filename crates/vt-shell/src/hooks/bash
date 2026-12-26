@@ -1,8 +1,19 @@
 if [[ -r ~/.bashrc ]]; then source ~/.bashrc; fi
+__vt_snapshot=${VT_HISTORY_SNAPSHOT-}
+unset VT_HISTORY_SNAPSHOT
+# Leave custom Readline bindings and third-party line editors in charge.
+__vt_forward=$(LC_ALL=C builtin bind -q forward-char 2>/dev/null) || __vt_forward=
+if [[ $__vt_forward != *'"\e[C"'* || $__vt_forward != *'"\eOC"'* || -n ${BLE_VERSION-} ]]; then
+    __vt_snapshot=
+fi
+unset __vt_forward
 __vt_prompt() {
     local rc=$?
     if [[ -n ${__vt_ready-} ]]; then printf '\033]133;D;%d\007' "$rc"; fi
     __vt_ready=1
+    if [[ -n $__vt_snapshot ]]; then
+        { if [[ -o history ]]; then builtin fc -lr -256; fi; } 2>/dev/null >| "$__vt_snapshot" || :
+    fi
     if [[ $PWD != *[[:cntrl:]]* ]]; then printf '\033]7;file://%s\007' "$PWD"; fi
     printf '\033]133;A\007'
     return "$rc"

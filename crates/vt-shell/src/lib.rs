@@ -1,5 +1,6 @@
 //! PTY session, VT screen and shell integration.
 mod colors;
+mod history;
 mod integration;
 pub mod kitty;
 pub use colors::{Colors, Palette};
@@ -256,6 +257,7 @@ pub enum PtyEvent {
 }
 
 pub struct Session {
+    history: Option<history::History>,
     _hooks: Option<tempfile::TempDir>,
     master: Box<dyn MasterPty + Send>,
     input: Input,
@@ -351,6 +353,7 @@ impl Session {
             .map_err(io::Error::other)?;
         let mut cmd = CommandBuilder::new(shell);
         cmd.cwd(dir);
+        let suggestions = history::History::new(shell, &mut cmd);
         let hooks = integration::prepare(shell, &mut cmd)?;
 
         cmd.env("TERM", "xterm-256color");
@@ -363,6 +366,7 @@ impl Session {
         drop(pair.slave);
         let session = Self {
             _hooks: hooks,
+            history: suggestions,
             master: pair.master,
             input,
             child,
@@ -429,13 +433,52 @@ impl Session {
         if self.sync_deadline().is_some_and(|t| Instant::now() >= t) {
             self.end_sync();
         }
+        let before = self.status().prompts;
         self.parser.process(bytes);
+        if before != self.status().prompts {
+            if let Some(history) = &mut self.history {
+                history.refresh();
+            }
+        }
         let hooks = self.parser.callbacks_mut();
         if !hooks.replies.is_empty() {
             let _ = self.input.send(&hooks.replies);
             hooks.replies.clear();
         }
     }
+    /// Match a completed echo, never a partial line, application or continuation.
+    pub fn suggestion(&self) -> Option<&str> {
+        let history = self.history.as_ref()?;
+        let s = self.screen();
+        let status = self.status();
+        if !status.editing
+            || status.continuation
+            || self.sync_deadline().is_some()
+            || s.alternate_screen()
+            || s.scrollback() != 0
+            || s.hide_cursor()
+            || !s.bracketed_paste()
+        {
+            return None;
+        }
+        let (r, c) = s.cursor_position();
+        let start = s.input_start(r)?;
+        if c <= start
+            || c >= s.size().1
+            || s.row_wrapped(r)
+            || !s.is_prompt(r)
+            || (c..s.size().1).any(|i| {
+                s.cell(r, i)
+                    .is_some_and(|v| v.has_contents() && !v.contents().trim().is_empty())
+            })
+        {
+            return None;
+        }
+        let prefix = s.contents_between(r, start, r, c);
+        let suffix = history.suffix(&prefix)?;
+        (!self.busy()).then_some(suffix)
+    }
+
     pub fn take_title(&mut self) -> Option<String> {
         let hooks = self.parser.callbacks_mut();
         let title = hooks.title.take()?;

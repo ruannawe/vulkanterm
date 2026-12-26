@@ -37,6 +37,8 @@ pkgs.mkShell {
     vulkan-headers
   ]);
 
+  VT_TEST_ZSH_AUTOSUGGESTIONS = "${pkgs.zsh-autosuggestions}/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh";
+
   shellHook = ''
     export LD_LIBRARY_PATH="${pkgs.lib.makeLibraryPath runtimeLibs}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
     export RUST_LOG="''${RUST_LOG:-debug}"

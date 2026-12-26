@@ -1124,3 +1124,113 @@ printf '\033[?1h'
         assert!(app.0.wait().unwrap().success());
     }
 }
+
+#[test]
+#[ignore = "requires Weston, Vulkan, Bash and Zsh"]
+fn history_suggestions() {
+    for (shell, external) in [
+        ("bash", false),
+        ("zsh", false),
+        ("bash", true),
+        ("zsh", true),
+    ] {
+        if external && shell == "zsh" && std::env::var_os("VT_TEST_ZSH_AUTOSUGGESTIONS").is_none() {
+            eprintln!("skipping optional zsh-autosuggestions fixture");
+            continue;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let out = Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join(format!("vulkanterm-history-{shell}-{external}"));
+        fs::create_dir_all(&out).unwrap();
+        let _weston = start_weston(root, &out, "--shell=kiosk");
+        fs::create_dir(root.join("vulkanterm")).unwrap();
+        fs::write(
+            root.join("vulkanterm/settings.toml"),
+            format!("[shell]\ncommand='{shell}'\n"),
+        )
+        .unwrap();
+        fs::write(
+            root.join("local_history"),
+            "printf antigo > older\necho SKIP > rejected\nprintf ação > accepted\n",
+        )
+        .unwrap();
+        fs::write(
+            root.join(format!(".{shell}rc")),
+            r#"PS1='test> '
+HISTFILE="$HOME/local_history"
+HISTSIZE=100
+SAVEHIST=100
+printf '\033[?1h'
+"#,
+        )
+        .unwrap();
+        if external {
+            let extra = if shell == "bash" {
+                r#"bind '"\e[C":"lt > custom"'
+bind '"\eOC":"lt > custom"'"#
+            } else {
+                r#"source "$VT_TEST_ZSH_AUTOSUGGESTIONS""#
+            };
+            let mut file = fs::OpenOptions::new()
+                .append(true)
+                .open(root.join(format!(".{shell}rc")))
+                .unwrap();
+            writeln!(file, "{extra}").unwrap();
+        }
+        let mut app = start_app(root, &out, 0);
+        let mut input = app.0.stdin.take().unwrap();
+        wait_frame(&mut app, &out, "primary ready 1");
+        writeln!(input, "@probe:history-start").unwrap();
+        if external {
+            wait_frame(
+                &mut app,
+                &out,
+                if shell == "bash" {
+                    "history prefix"
+                } else {
+                    "plugin preview"
+                },
+            );
+            writeln!(input, "@probe:history-external").unwrap();
+            wait_frame(
+                &mut app,
+                &out,
+                if shell == "bash" {
+                    "custom right"
+                } else {
+                    "history accepted"
+                },
+            );
+            writeln!(input, "@probe:history-clear").unwrap();
+            wait_frame(&mut app, &out, "primary ready 2");
+            writeln!(input, "exit").unwrap();
+            wait_for("external shell exit", || {
+                app.0.try_wait().unwrap().is_some()
+            });
+            assert!(app.0.wait().unwrap().success());
+            continue;
+        }
+        wait_frame(&mut app, &out, "history seed");
+        writeln!(input, "@probe:history-right").unwrap();
+        wait_frame(&mut app, &out, "history accepted");
+        assert!(!root.join("accepted").exists());
+        writeln!(input, "@probe:history-enter").unwrap();
+        wait_frame(&mut app, &out, "primary ready 2");
+        assert_eq!(fs::read_to_string(root.join("accepted")).unwrap(), "ação");
+        writeln!(input, "@probe:history-reject").unwrap();
+        wait_frame(&mut app, &out, "history reject");
+        writeln!(input, "@probe:history-enter").unwrap();
+        wait_frame(&mut app, &out, "primary ready 3");
+        assert!(!root.join("rejected").exists());
+        writeln!(input, "printf live > recent").unwrap();
+        wait_frame(&mut app, &out, "primary ready 4");
+        writeln!(input, "@probe:history-recent").unwrap();
+        wait_frame(&mut app, &out, "history recent");
+        writeln!(input, "@probe:history-clear").unwrap();
+        wait_frame(&mut app, &out, "primary ready 5");
+        writeln!(input, "exit").unwrap();
+        wait_for("history shell exit", || app.0.try_wait().unwrap().is_some());
+        assert!(app.0.wait().unwrap().success());
+    }
+}

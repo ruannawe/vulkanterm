@@ -234,6 +234,7 @@ impl AppState {
         if self.active.exited || bytes.is_empty() {
             return;
         }
+        self.suggestion = None;
         self.clear_selection();
         self.scroll_history(isize::MIN);
         if let Some(session) = &mut self.active.session {
@@ -283,6 +284,28 @@ impl AppState {
             && matches!(event.keysym, Keysym::C | Keysym::c | Keysym::V | Keysym::v)
         {
             return;
+        }
+        if event.keysym == Keysym::Right
+            && !self.mods.shift
+            && !self.mods.ctrl
+            && !self.mods.logo
+            && !self.mods.alt
+            && self.shell.input_dock
+            && !self.active.selection.present()
+            && self.ime.preview.text.is_empty()
+        {
+            if let Some((id, suffix)) = self.suggestion.take() {
+                if id == self.ws.id()
+                    && self
+                        .active
+                        .session
+                        .as_ref()
+                        .and_then(vt_shell::Session::suggestion)
+                        == Some(suffix.as_str())
+                {
+                    return self.paste_text(&suffix);
+                }
+            }
         }
         let Some(session) = self.active.session.as_mut() else {
             return;

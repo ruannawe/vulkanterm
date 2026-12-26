@@ -34,6 +34,12 @@ Execute `nix-shell --run 'cargo test --locked --release -p vulkanterm --features
 - `selection_gestures` testa o arraste por palavras e linhas, a direção da seleção, Shift+seta e Shift+clique. Na entrada fixa, um clique triplo seleciona o comando sem o prompt. Shift+esquerda envia a seta normal à PTY em modo de aplicação. O programa move o cursor duas colunas e a seleção deve conter os dois caracteres percorridos.
 - Com `VT_TEST_TUIS=1`, o cenário `wayland_vulkan` verifica se a rolagem e uma nova seleção alcançam o conteúdo da tela principal depois de sair do tmux.
 
+## Sugestões de histórico
+
+Execute `nix-shell --run 'cargo test --locked --release -p vulkanterm --features e2e --test e2e -- history_suggestions --ignored --nocapture'`. O Weston abre sessões isoladas de Bash e Zsh com um HISTFILE temporário. O cenário confere a preferência pelo comando mais recente, a aceitação de texto acentuado com →, a execução somente após Enter e o descarte de uma sugestão ignorada. Um novo comando da sessão deve ficar disponível no próximo prompt. As sessões adicionais usam uma macro Readline e o plugin real `zsh-autosuggestions`, fornecido por `VT_TEST_ZSH_AUTOSUGGESTIONS` no ambiente Nix de testes.
+
+A cada prompt, o shell envia a saída de `fc -lr -256` a um descritor de memória por sessão via `/proc`. A busca por prefixo ocorre em memória. Se o acesso ao descritor falhar ou a captura superar 256 KiB, o terminal segue sem sugestões próprias. A integração não altera as opções de persistência do shell.
+
 ## Comandos multilinha
 
 Execute `nix-shell --run 'cargo test --locked --release -p vulkanterm --features e2e --test e2e -- multiline_input --ignored --nocapture'`. O cenário abre sessões Bash e Zsh com arquivos de inicialização temporários no Weston. As aspas abertas provocam o prompt secundário. O teste corrige a segunda linha com Backspace, confere que a grade mantém o cursor e seleciona as duas linhas com o mouse. O `wl-paste` lê a área de transferência do compositor isolado. O texto deve preservar a quebra e dois espaços de recuo, sem incluir o prompt secundário. O teste compara o conteúdo gravado por `printf` e verifica a volta da entrada fixa após execução e após Ctrl+C.

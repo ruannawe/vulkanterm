@@ -267,6 +267,7 @@ impl AppState {
             theme.map_or(default, |i| themes::color(themes::THEMES[i].1[idx]))
         };
         let mut pane_backgrounds = Vec::new();
+        self.suggestion = None;
         let mut ink = Vec::new();
         let mut fills = Vec::new();
         let mut lines = Vec::new();
@@ -384,6 +385,29 @@ impl AppState {
                         y,
                         tint: Some(color),
                     });
+                    if focused
+                        && view.dock == Some(r)
+                        && !pane.exited
+                        && !pane.selection.present()
+                        && self.ime.preview.text.is_empty()
+                        && pane.overlay.mode == vt_ui::OverlayMode::None
+                    {
+                        if let Some(suffix) = session.suggestion() {
+                            use unicode_width::UnicodeWidthStr;
+                            let col = screen.cursor_position().1;
+                            // Never accept an invisible tail beyond the pane edge.
+                            let remaining = area.w.saturating_sub((col - start).saturating_add(2));
+                            if suffix.width() <= usize::from(remaining) {
+                                ink.push(Cell {
+                                    text: suffix,
+                                    x: origin(r, col).0,
+                                    y,
+                                    tint: Some(crate::chrome::mix(background, foreground, 0.46)),
+                                });
+                                self.suggestion = Some((id, suffix.to_owned()));
+                            }
+                        }
+                    }
                     if view.dock == Some(r)
                         && screen.cursor_position().1 == start
                         && start + 21 < area.w

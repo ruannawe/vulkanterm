@@ -202,6 +202,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         clipboard: clipboard::Clipboard::new(DataDeviceManagerState::bind(&globals, &qh).ok()),
         mods: Modifiers::default(),
         key_layout: Default::default(),
+        suggestion: None,
 
         batch: None,
         restore_size: None,
@@ -301,6 +302,7 @@ struct AppState {
     clipboard: clipboard::Clipboard,
     mods: Modifiers,
     key_layout: keyboard::KeyLayout,
+    suggestion: Option<(usize, String)>,
 
     batch: Option<(grid::Grid, TextBatch)>,
     restore_size: Option<(u32, u32)>,
@@ -502,7 +504,11 @@ impl AppState {
                 eprintln!("effects active");
             }
             probe.ready = true;
-            probe.submitted(self.active.session.as_ref().unwrap(), self.frame.maximized);
+            probe.submitted(
+                self.active.session.as_ref().unwrap(),
+                self.frame.maximized,
+                self.suggestion.as_ref().map(|(_, s)| s.as_str()),
+            );
         }
         let _ = self.conn.flush();
     }

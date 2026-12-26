@@ -1132,6 +1132,7 @@ dependencies = [
 name = "vt-shell"
 version = "0.1.0"
 dependencies = [
+ "nix",
  "portable-pty",
  "tempfile",
  "thiserror 2.0.24",

@@ -1,12 +1,25 @@
 if (( ${+__vt_original} )); then export ZDOTDIR=$__vt_original; else unset ZDOTDIR; fi
+# A system zshrc may derive HISTFILE from the temporary wrapper directory.
+if [[ ${HISTFILE-} == "$__vt_dir/"* ]]; then
+    HISTFILE="${ZDOTDIR-$HOME}/${HISTFILE#$__vt_dir/}"
+fi
 unset __vt_dir __vt_original
 [[ -r ${ZDOTDIR-$HOME}/.zshrc ]] && source "${ZDOTDIR-$HOME}/.zshrc"
+typeset -g __vt_snapshot=${VT_HISTORY_SNAPSHOT-}
+unset VT_HISTORY_SNAPSHOT
+if (( $+functions[_zsh_autosuggest_start] )) ||
+   [[ $(bindkey '^[[C') != *' forward-char' || $(bindkey '^[OC') != *' forward-char' ]]; then
+    __vt_snapshot=
+fi
 autoload -Uz add-zsh-hook
 __vt_preexec() { printf '\033]133;C\007'; }
 __vt_precmd() {
     local rc=$?
     if [[ -n ${__vt_ready-} ]]; then printf '\033]133;D;%d\007' "$rc"; fi
     typeset -g __vt_ready=1
+    if [[ -n $__vt_snapshot ]]; then
+        builtin fc -lr -256 2>/dev/null >| "$__vt_snapshot" || :
+    fi
     if [[ $PWD != *[[:cntrl:]]* ]]; then printf '\033]7;file://%s\007' "$PWD"; fi
     printf '\033]133;A\007'
 }

@@ -57,7 +57,20 @@ impl Probe {
         }
     }
 
-    pub fn submitted(&mut self, session: &vt_shell::Session, maximized: bool) {
+    pub fn submitted(
+        &mut self,
+        session: &vt_shell::Session,
+        maximized: bool,
+        suggestion: Option<&str>,
+    ) {
+        if let Some(suffix) = suggestion {
+            match suffix {
+                "ção > accepted" => eprintln!("history seed"),
+                " > rejected" => eprintln!("history reject"),
+                " > recent" => eprintln!("history recent"),
+                _ => {}
+            }
+        }
         let screen = session.display_screen();
         if session.sync_deadline().is_some() {
             let live = session.screen().contents();
@@ -98,6 +111,25 @@ impl Probe {
                 }
             } else if status.editing && screen.input_start(screen.cursor_position().0).is_some() {
                 eprintln!("primary ready {}", status.prompts);
+                let (r, c) = screen.cursor_position();
+                let start = screen.input_start(r).unwrap();
+                let typed = screen.contents_between(r, start, r, c);
+                if typed == "printf a" {
+                    eprintln!("history prefix");
+                    if screen
+                        .contents_between(r, start, r, screen.size().1)
+                        .trim_end()
+                        == "printf ação > accepted"
+                    {
+                        eprintln!("plugin preview");
+                    }
+                }
+                if typed == "printf alt > custom" {
+                    eprintln!("custom right");
+                }
+                if typed == "printf ação > accepted" {
+                    eprintln!("history accepted");
+                }
             }
             if screen.alternate_screen() {
                 if let Some(first @ ("LESS_001" | "LESS_004" | "VIM_START" | "TMUX_READY")) =
@@ -222,6 +254,16 @@ impl crate::AppState {
             utf8: None,
         };
         match command {
+            "history-start" => self.send_input(b"printf a"),
+            "history-reject" => self.send_input(b"echo SKIP"),
+            "history-recent" => self.send_input(b"printf live"),
+            "history-right" => self.key(key(Keysym::Right)),
+            "history-external" => {
+                assert!(self.suggestion.is_none());
+                self.key(key(Keysym::Right));
+            }
+            "history-enter" => self.key(key(Keysym::Return)),
+            "history-clear" => self.send_input(&[3]),
             "multi-cancel" => self.send_input(&[3]),
             "multi-edit" => {
                 self.send_input(b"  betX");
