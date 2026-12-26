@@ -287,6 +287,10 @@ impl AppState {
                         let alt = s.screen().alternate_screen();
                         let old = s.status().prompts;
                         s.process(&chunk);
+                        #[cfg(feature = "e2e")]
+                        if let Some(probe) = &mut state.probe {
+                            probe.vttest_output(&chunk);
+                        }
                         if state.shell.git_status && old != s.status().prompts {
                             pane.generation += 1;
                             pane.repo.clear();

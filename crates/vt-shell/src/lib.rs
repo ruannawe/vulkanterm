@@ -134,9 +134,9 @@ impl vt100::Callbacks for Hooks {
         match params {
             [&[5]] => self.replies.extend(b"\x1b[0n"),
             [&[6]] => {
-                let (r, col) = s.cursor_position();
+                let (r, col) = s.reported_cursor_position();
                 self.replies
-                    .extend(format!("\x1b[{};{}R", r + 1, col.min(s.size().1 - 1) + 1).bytes());
+                    .extend(format!("\x1b[{};{}R", r + 1, col + 1).bytes());
             }
             _ => {}
         }
@@ -560,6 +560,46 @@ mod tests {
             p.process(reset);
             assert!(p.screen().alternate_scroll());
         }
+    }
+
+    #[test]
+    fn cursor_reports_follow_the_active_origin_without_moving_the_cursor() {
+        let mut p = vt100::Parser::new_with_callbacks(24, 80, 0, Hooks::default());
+        for byte in b"\x1b[4;18r\x1b[6n\x1b[?6h\x1b[5;1f\x1b[6n" {
+            p.process(&[*byte]);
+        }
+        assert_eq!(p.screen().cursor_position(), (7, 0));
+        assert_eq!(p.callbacks().replies, b"\x1b[1;1R\x1b[5;1R");
+        p.process(b"\x1b[99;99H!\x1b[6n\x1b[?6l\x1b[6n");
+        assert_eq!(
+            p.callbacks().replies,
+            b"\x1b[1;1R\x1b[5;1R\x1b[15;80R\x1b[1;1R"
+        );
+    }
+
+    #[test]
+    fn backspace_and_cursor_left_cancel_pending_wrap() {
+        for left in [b"\x08".as_slice(), b"\x1b[D"] {
+            let mut p = vt100::Parser::new(2, 4, 0);
+            p.process(b"abcd");
+            p.process(left);
+            p.process(b"XY");
+            assert_eq!(p.screen().contents(), "abXY");
+        }
+    }
+
+    #[test]
+    fn alignment_and_index_controls_respect_the_screen_edges() {
+        let mut p = vt100::Parser::new(3, 4, 10);
+        p.process(b"old\r\nabc\r\ndef\r\nghi\x1b[2;3r\x1b[?6h\x1b#8");
+        assert_eq!(p.screen().cursor_position(), (0, 0));
+        assert_eq!(p.screen().contents(), "EEEE\nEEEE\nEEEE");
+        p.process(b"A\x1bDB\x1bEC");
+        assert_eq!(p.screen().contents(), "AEEE\nEBEE\nCEEE");
+        p.process(b"\x1b[H1234\x1bDX");
+        assert_eq!(p.screen().contents(), "1234\nEBEX\nCEEE");
+        p.screen_mut().set_scrollback(1);
+        assert_eq!(p.screen().rows(0, 4).next().unwrap(), "old");
     }
 
     #[test]

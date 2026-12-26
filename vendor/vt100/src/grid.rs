@@ -118,6 +118,14 @@ impl Grid {
         self.pos
     }
 
+    pub fn reported_row(&self) -> u16 {
+        if self.origin_mode {
+            self.pos.row.saturating_sub(self.scroll_top)
+        } else {
+            self.pos.row
+        }
+    }
+
     pub fn set_pos(&mut self, mut pos: Pos) {
         if self.origin_mode {
             pos.row = pos.row.saturating_add(self.scroll_top);
@@ -611,8 +619,7 @@ impl Grid {
             self.scroll_top = 0;
             self.scroll_bottom = self.size().rows - 1;
         }
-        self.pos.row = self.scroll_top;
-        self.pos.col = 0;
+        self.set_pos(Pos::default());
     }
 
     fn in_scroll_region(&self) -> bool {
@@ -677,6 +684,8 @@ impl Grid {
     }
 
     pub fn col_dec(&mut self, count: u16) {
+        // Pending autowrap is still on the final visible column.
+        self.col_clamp();
         self.pos.col = self.pos.col.saturating_sub(count);
     }
 

@@ -9,3 +9,5 @@ Selection and reflow marks use retained row indices (usize) and cell columns (u1
 DEC private mode 1007 defaults to enabled. DECSET and DECRST toggle it, and both RIS and DECSTR restore this specific default. The DECSTR handler only resets alternate scroll. vt-shell answers the corresponding DECRQM query. vt-app translates wheel steps to cursor keys on the alternate screen when mouse reporting is inactive.
 
 Wide characters that wrap one column early after occupied cells preserve the logical line during copy and reflow. In a single-row pane the previous row is already in scrollback when wrapping, so the wrap flag is recorded there if retained. The vt-shell tests cover both cases during resize.
+
+The vttest regression covers HVP, IND, NEL and DECALN. Cursor reports account for the active origin and clamp pending wrap to the last column. Changing scrolling margins homes the cursor according to origin mode. Backspace and cursor left cancel pending wrap before moving.

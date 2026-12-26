@@ -11,6 +11,9 @@ pub struct Probe {
     remaining: usize,
     start: Instant,
     scroll_pending: bool,
+    vttest: Option<Vec<u8>>,
+    vttest_page: usize,
+    page_ready: bool,
 }
 
 impl Probe {
@@ -25,11 +28,44 @@ impl Probe {
             remaining: std::env::var("VT_E2E_REDRAWS").ok()?.parse().ok()?,
             start: Instant::now(),
             scroll_pending: false,
+            vttest: None,
+            vttest_page: 0,
+            page_ready: false,
         })
+    }
+
+    // vttest repeats identical pages. Synchronize on each new PTY prompt,
+    // including prompts split across reads, independently of frame callbacks.
+    pub fn vttest_output(&mut self, bytes: &[u8]) {
+        let Some(tail) = &mut self.vttest else {
+            return;
+        };
+        tail.extend_from_slice(bytes);
+        if [
+            b"Push <RETURN>".as_slice(),
+            b"Enter choice number (0 - 12): ",
+            b"Enter choice number (0 - 7): ",
+        ]
+        .iter()
+        .any(|p| tail.windows(p.len()).any(|w| w == *p))
+        {
+            self.page_ready = true;
+            self.ready = true;
+            tail.clear();
+        } else {
+            tail.drain(..tail.len().saturating_sub(32));
+        }
     }
 
     pub fn submitted(&mut self, session: &vt_shell::Session, maximized: bool) {
         let screen = session.screen();
+        if self.page_ready {
+            let (rows, cols) = screen.size();
+            let lines = screen.rows(0, cols).collect::<Vec<_>>().join("|");
+            eprintln!("vttest {} {rows}x{cols} {lines}", self.vttest_page);
+            self.vttest_page += 1;
+            self.page_ready = false;
+        }
         let title = &session.status().title;
         if title.starts_with("resize-") || title == "ssh-ready" {
             let (rows, cols) = screen.size();
@@ -70,6 +106,7 @@ impl Probe {
                         | "SSH_MISSING"
                         | "SSH_FALLBACK"
                         | "SSH_DONE"
+                        | "VTTEST_DONE"
                 ) {
                     eprintln!("pty {line}");
                 }
@@ -497,6 +534,7 @@ impl crate::AppState {
                 assert!(self.menu_enabled(crate::context::Action::Paste));
                 self.probe_click((500., 182.));
             }
+            "vttest" => self.probe.as_mut().unwrap().vttest = Some(Default::default()),
             "ssh-up" => {
                 let screen = self.active.session.as_ref().unwrap().screen();
                 assert!(screen.alternate_screen() && screen.application_cursor());

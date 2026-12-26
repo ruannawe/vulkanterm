@@ -19,6 +19,7 @@ pkgs.mkShell {
     sway-unwrapped
     wtype
     vim
+    vttest
     less
     tmux
     openssh

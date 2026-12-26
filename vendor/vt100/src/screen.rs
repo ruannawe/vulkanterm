@@ -640,6 +640,13 @@ impl Screen {
         (pos.row, pos.col)
     }
 
+    /// Zero-based cursor position for CPR, relative to the top margin in origin mode.
+    #[must_use]
+    pub fn reported_cursor_position(&self) -> (u16, u16) {
+        let grid = self.grid();
+        (grid.reported_row(), grid.pos().col.min(grid.size().cols - 1))
+    }
+
     /// Returns terminal escape sequences sufficient to set the current
     /// cursor state of the terminal.
     ///
@@ -1105,6 +1112,26 @@ impl Screen {
     }
 
     // escape codes
+
+    // ESC D: index from the visible column, cancelling pending wrap.
+    pub(crate) fn ind(&mut self) {
+        self.grid_mut().col_inc_clamp(0);
+        self.lf();
+    }
+
+    // ESC # 8: DEC screen alignment pattern, without scrolling history.
+    pub(crate) fn decaln(&mut self) {
+        let grid = self.grid_mut();
+        let size = grid.size();
+        grid.set_origin_mode(false);
+        grid.set_scroll_region(0, size.rows - 1);
+        for row in grid.drawing_rows_mut() {
+            row.clear(crate::attrs::Attrs::default());
+            for col in 0..size.cols {
+                row.get_mut(col).unwrap().set('E', crate::attrs::Attrs::default());
+            }
+        }
+    }
 
     // ESC 7
     pub(crate) fn decsc(&mut self) {

@@ -781,3 +781,85 @@ fn ssh_terminfo() {
     wait_for("ssh shell exit", || app.0.try_wait().unwrap().is_some());
     assert!(app.0.wait().unwrap().success());
 }
+
+#[test]
+#[ignore = "requires vttest, Weston desktop and Vulkan"]
+fn vttest_reports_and_cursor() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("vulkanterm-vttest");
+    fs::create_dir_all(&out).unwrap();
+    let _weston = start_weston(root, &out, "--shell=desktop");
+    fs::create_dir(root.join("vulkanterm")).unwrap();
+    fs::write(
+        root.join("vulkanterm/config.toml"),
+        "[window]\nwidth=752\nheight=448\n[typography]\nline_height=1.05\n",
+    )
+    .unwrap();
+    let mut app = start_app(root, &out, 0);
+    let mut input = app.0.stdin.take().unwrap();
+    writeln!(input, "@probe:vttest").unwrap();
+    let mut page = 0;
+    let mut choose = |key: &str| {
+        writeln!(input, "{key}").unwrap();
+        let text = wait_frame(&mut app, &out, &format!("vttest {page} "));
+        page += 1;
+        text
+    };
+    choose("vttest 24x80.80 && echo VTTEST_DONE");
+    choose("6");
+    let dsr = choose("3");
+    choose("");
+    let da = choose("4");
+    choose("");
+    choose("0");
+    // Exercise both passes at the same width. This does not test DECCOLM.
+    let borders = [choose("1"), choose("")];
+    let wraps = [choose(""), choose("")];
+    let controls = choose("");
+    let zeros = choose("");
+    choose("");
+    writeln!(input, "0").unwrap();
+    wait_frame(&mut app, &out, "pty VTTEST_DONE");
+    writeln!(input, "exit").unwrap();
+    wait_for("vttest shell exit", || app.0.try_wait().unwrap().is_some());
+    assert!(app.0.wait().unwrap().success());
+    assert!(dsr.contains("TERMINAL OK"), "{dsr}");
+    assert_eq!(dsr.matches("5 ; 1 R  -- OK").count(), 2, "{dsr}");
+    assert!(da.contains("VT100 with AVO"), "{da}");
+    for text in borders {
+        let rows: Vec<_> = text.strip_prefix("24x80 ").unwrap().split('|').collect();
+        assert_eq!(rows.len(), 24);
+        for (r, line) in rows.iter().enumerate() {
+            assert_eq!(line.len(), 80, "row {r}: {line}");
+            for (c, b) in line.bytes().enumerate() {
+                if r == 0 || r == 23 || c == 0 || c == 79 {
+                    assert_eq!(b, b'*', "outer border {r},{c}");
+                } else if r == 1 || r == 22 || c == 1 || c == 78 {
+                    assert_eq!(b, b'+', "inner border {r},{c}");
+                } else if (8..=15).contains(&r)
+                    && (10..=69).contains(&c)
+                    && (r == 8 || r == 15 || c == 10 || c == 69)
+                {
+                    assert_eq!(b, b'E', "alignment frame {r},{c}");
+                }
+            }
+        }
+    }
+    for text in wraps {
+        let rows: Vec<_> = text.strip_prefix("24x80 ").unwrap().split('|').collect();
+        for (i, ch) in (b'I'..=b'Z').enumerate() {
+            assert_eq!(
+                rows[i + 2],
+                format!(
+                    "{}{}{}",
+                    char::from(ch),
+                    " ".repeat(78),
+                    char::from(ch.to_ascii_lowercase())
+                )
+            );
+        }
+    }
+    assert_eq!(controls.matches("A B C D E F G H I").count(), 4);
+    assert_eq!(zeros.split('|').nth(3), Some("This is a correct sentence"));
+}

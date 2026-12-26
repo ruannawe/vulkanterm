@@ -24,6 +24,12 @@ A saída contém 10 mil linhas numeradas com um caractere de largura dupla, em d
 
 Para repetir só esse cenário, execute `nix-shell --run 'cargo test --release -p vulkanterm --features e2e --test e2e -- resize_during_output --ignored --nocapture'`. A suíte Rust também varia a largura da grade de 18 a 64 colunas e de volta a 18 durante a recepção de UTF-8 fragmentado. O arrasto manual das bordas no Hyprland permanece fora do teste.
 
+## Controle do cursor com vttest
+
+Execute `nix-shell --run 'cargo test --locked --release -p vulkanterm --features e2e --test e2e -- vttest_reports_and_cursor --ignored --nocapture'`. O teste abre o VulkanTerm no Weston e conduz os menus 1, 6.3 e 6.4 do `vttest`. As grades enviadas para renderização ficam em `target/tmp/vulkanterm-vttest/frames.log`.
+
+Com a margem superior na linha 4 e a origem relativa ativa, a consulta de posição agora retorna linha 5 para o cursor na linha física 8. O teste também verifica o estado do terminal, os atributos primários, as bordas de asteriscos e sinais de mais, o quadro de letras E, a quebra automática e o posicionamento com zeros à esquerda. As duas passagens usam 80 colunas e 24 linhas. A alternância para 132 colunas fica fora deste cenário.
+
 ## SSH e terminfo
 
 Execute `nix-shell --run 'cargo test --locked --release -p vulkanterm --features e2e --test e2e -- ssh_terminfo --ignored --nocapture'` como usuário comum. O teste requer OpenSSH, ncurses, Bubblewrap e suporte a namespaces de usuário sem privilégios.
