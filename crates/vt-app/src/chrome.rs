@@ -236,7 +236,7 @@ impl Ui<'_> {
             y + h - 20,
             w - side - 24,
             if s.failed {
-                "Could not save config.toml"
+                "Could not save settings.toml"
             } else {
                 "Tab  Section    ↑ ↓  Item    ← →  Change and save"
             },

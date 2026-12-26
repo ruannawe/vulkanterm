@@ -230,8 +230,8 @@ impl AppState {
         } else {
             self.integer_scale as f32
         };
-        let size = if self.font.size.is_finite() && self.font.size > 0.0 {
-            self.font.size
+        let size = if self.typography.font_size.is_finite() && self.typography.font_size > 0.0 {
+            self.typography.font_size
         } else {
             16.0
         };
@@ -507,7 +507,7 @@ impl AppState {
         let screen = self.active.session.as_ref().unwrap().screen();
         let mut batch = self
             .engine
-            .layout_cells(ink, &self.font.family, grid.pixels)?;
+            .layout_cells(ink, &self.typography.family, grid.pixels)?;
         let extent = self.physical_extent();
         batch.backgrounds(|batch| {
             if let Some(i @ 0..=20) = theme {

@@ -8,6 +8,10 @@ Use o comando do [README](../README.md#development-and-testing). Fora do Nix, in
 
 A execução normal de `cargo test` dispensa o compositor. A opção `--features e2e` compila a instrumentação e `--ignored` seleciona os testes gráficos. Use `--test-threads=1` para evitar que o teste de redimensionamento interfira nas medidas de desempenho. Apenas o processo criado pelo teste recebe `VT_E2E_REDRAWS` para forçar os redesenhos.
 
+## Migração das preferências
+
+O cenário `wayland_vulkan` começa com `config.toml`, troca esse arquivo por gravação atômica e testa uma recarga inválida e outra válida. Ao salvar o tema pela interface, verifica a criação de `settings.toml`, os nomes novos, um comentário e o conteúdo original intacto. O restante do cenário edita o novo arquivo com a sessão aberta.
+
 ## Composição de texto no Wayland
 
 Execute `nix-shell --run 'cargo test --locked --release -p vulkanterm --test ime -- --ignored --nocapture'`. O [teste em Rust](../crates/vt-app/tests/ime.rs) abre o Sway sem monitor físico com GLES2, diretório de execução privado e teclado virtual via wtype. Um método de entrada de teste usa `input-method-v2` para conversar com o VulkanTerm por meio do compositor e de `text-input-v3`. A aplicação roda sem instrumentação.

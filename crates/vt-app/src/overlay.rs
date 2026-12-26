@@ -187,8 +187,10 @@ impl AppState {
                     Some(0) => self.show_overlay(FindInScrollback),
                     Some(1) => self.scroll_history(isize::MAX),
                     Some(2) => self.scroll_history(isize::MIN),
-                    Some(3) => self.font.size = (self.font.size + 1.).min(128.),
-                    Some(4) => self.font.size = (self.font.size - 1.).max(6.),
+                    Some(3) => {
+                        self.typography.font_size = (self.typography.font_size + 1.).min(128.)
+                    }
+                    Some(4) => self.typography.font_size = (self.typography.font_size - 1.).max(6.),
                     Some(5) => {
                         self.picker = Some(crate::themes::Picker {
                             index: self.saved_theme.unwrap_or(21),

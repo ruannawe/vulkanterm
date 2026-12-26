@@ -64,11 +64,11 @@ impl Settings {
                 );
                 add(
                     "Text size",
-                    format!("{:.0} px", a.font.size),
+                    format!("{} px", a.typography.font_size),
                     Some((
-                        "font",
-                        "size",
-                        ((a.font.size as f64 + dir as f64).clamp(6., 128.)).into(),
+                        "typography",
+                        "font_size",
+                        ((a.typography.font_size as f64 + dir as f64 * 0.5).clamp(6., 128.)).into(),
                     )),
                 );
                 add(
@@ -121,7 +121,7 @@ impl Settings {
             }
             1 => {
                 for (name, key, v, on) in [
-                    ("Buffer lift", "buffer_lift", &m.buffer_lift, "smooth"),
+                    ("Feed lift", "feed_lift", &m.feed_lift, "smooth"),
                     ("Keypress", "keypress", &m.keypress, "rise"),
                     ("Erase", "delete_mode", &m.delete_mode, "shatter"),
                     ("Cursor", "cursor_motion", &m.cursor_motion, "ease"),
@@ -131,8 +131,8 @@ impl Settings {
                 }
                 add(
                     "Smooth scrolling",
-                    flag(m.smooth_scrolling),
-                    Some(("motion", "smooth_scrolling", (!m.smooth_scrolling).into())),
+                    flag(a.scroll.smooth),
+                    Some(("scroll", "smooth", (!a.scroll.smooth).into())),
                 );
                 add(
                     "Speed",
@@ -217,7 +217,7 @@ impl Settings {
                     None,
                 );
                 add("Scale", format!("{:.2}×", a.grid().scale), None);
-                add("Font", a.font.family.clone(), None);
+                add("Font", a.typography.family.clone(), None);
             }
         }
         rows

@@ -1,25 +1,31 @@
 # Configurações do Metalterm e lacunas do VulkanTerm
 
-[Voltar ao backlog](backlog.md) · [Guia de design](design-ux.md) · [Exemplo funcional do VulkanTerm](config.example.toml)
+[Voltar ao backlog](backlog.md) · [Guia de design](design-ux.md) · [Exemplo funcional do VulkanTerm](settings.example.toml)
 
 ## O que funciona hoje
 
-O [leitor atual](../crates/vt-app/src/config.rs) abre `$XDG_CONFIG_HOME/vulkanterm/config.toml` ou `~/.config/vulkanterm/config.toml` na inicialização e após gravação ou substituição atômica. A tabela lista as opções locais. A matriz abaixo dela descreve a referência. O exemplo usa os padrões visuais da instalação nova. Com tema vazio e cores padrão, a paleta ANSI segue o tema `metalterm`.
+O [leitor atual](../crates/vt-app/src/config.rs) abre `$XDG_CONFIG_HOME/vulkanterm/settings.toml` ou `~/.config/vulkanterm/settings.toml` na inicialização e após gravação ou substituição atômica. A tabela lista as opções locais. A matriz abaixo dela descreve a referência. O exemplo usa os padrões visuais da instalação nova. Com tema vazio e cores padrão, a paleta ANSI segue o tema `metalterm`.
 
 | Grupo | Chaves e padrões locais |
 |---|---|
 | `window` | `title = "vulkanterm"`, `width = 1280`, `height = 800`, `opacity = 1.0`, `always_show_tabs = false`, `close_on_exit = true`, `confirm_close = "running"` |
 | `colors` | `background = "#0b0b0f"`, `foreground = "#e2d8c9"` |
-| `font` | `family = "monospace"`, `size = 14.0` em pixels lógicos |
 | `shell` | `command = ""` para novas sessões e `scrollback = 10000` ao vivo, de 0 a 50000. `input_dock = true` fixa a entrada com integração OSC 133. `git_status = false` desliga a consulta local a Git |
 | `appearance` | `theme = ""` mantém as cores locais. Um tema substitui fundo, texto e ANSI 16. `command_gutter = false` |
 | `appearance.material` | `grain = 1.0`, `sheen = 1.0` |
-| `typography` | `line_height = 1.2`, `cursor = "bar"` |
-| `motion` | `buffer_lift = "smooth"`, `keypress = "rise"`, `delete_mode = "shatter"`, `cursor_motion = "ease"` (cada um aceita `"off"`), `smooth_scrolling = true`, `duration = 240`, `reduce_motion = "off"` ou `"on"` |
+| `scroll` | `smooth = true` |
+| `typography` | `family = "monospace"`, `font_size = 14.0` em pixels lógicos, `line_height = 1.2`, `cursor = "bar"` |
+| `motion` | `feed_lift = "smooth"`, `keypress = "rise"`, `delete_mode = "shatter"`, `cursor_motion = "ease"` (cada um aceita `"off"`), `duration = 240`, `reduce_motion = "off"` ou `"on"` |
+
+## Compatibilidade dos arquivos
+
+O VulkanTerm usa os mesmos nomes em 22 dos 40 campos da referência. As seis opções locais são `window.title`, `window.width`, `window.height`, `colors.background`, `colors.foreground` e `shell.git_status`. As outras 18 chaves da referência ainda não têm efeito. Alguns valores também diferem, como os modos de animação aceitos na tabela acima.
+
+Na ausência de `settings.toml`, o programa lê e monitora `config.toml`. A primeira gravação pelo painel ou pelo seletor de temas cria o novo arquivo e preserva o original. O leitor reconhece os [quatro nomes antigos](../README.md#upgrading-from-configtoml) nos dois arquivos. O nome novo tem prioridade para cada opção. Os dois arquivos nunca são mesclados.
 
 ## Inventário de referência
 
-**As tabelas seguintes são especificações para o backlog.** Copiá-las para o TOML local não habilita recursos. O Metalterm usa `~/.config/metalterm/settings.toml`. Para o VulkanTerm, a proposta C01 mantém o caminho atual e aceita os nomes antigos durante a evolução do esquema.
+**As tabelas seguintes são especificações para o backlog.** Copiá-las para o TOML local não habilita recursos. O Metalterm usa `~/.config/metalterm/settings.toml`. O VulkanTerm mantém seu próprio diretório.
 
 A revisão [6a4306a](https://github.com/pioner92/metalterm/blob/6a4306a33ab287d359da516ded21c34d30b21791/crates/mt-core/src/settings.rs) define [40 caminhos](https://github.com/pioner92/metalterm/blob/6a4306a33ab287d359da516ded21c34d30b21791/crates/mt-core/src/settings.rs#L259-L313), seus [padrões](https://github.com/pioner92/metalterm/blob/6a4306a33ab287d359da516ded21c34d30b21791/crates/mt-core/src/settings.rs#L422-L560), [opções e intervalos](https://github.com/pioner92/metalterm/blob/6a4306a33ab287d359da516ded21c34d30b21791/crates/mt-core/src/settings.rs#L1228-L1378) e [quando entram em vigor](https://github.com/pioner92/metalterm/blob/6a4306a33ab287d359da516ded21c34d30b21791/crates/mt-core/src/settings.rs#L380-L396). A organização abaixo segue a [janela real](https://github.com/pioner92/metalterm/blob/6a4306a33ab287d359da516ded21c34d30b21791/crates/mt-shell/src/settings_ui/screen.rs), que agrupa a tipografia em Appearance. Os caminhos TOML têm agrupamentos próprios.
 
@@ -32,9 +38,9 @@ A revisão [6a4306a](https://github.com/pioner92/metalterm/blob/6a4306a33ab287d3
 | `appearance.theme` | `"metalterm"` | Ao vivo | Tema completo ou `custom:<arquivo>`. 36 paletas locais. Falta importar. D01/D02 |
 | `appearance.material.grain` | 1,0 | Ao vivo | 0,3–1,8 em passos de 0,05. Apenas materiais. D02 |
 | `appearance.material.sheen` | 1,0 | Ao vivo | 0–1,6 em passos de 0,05. Zero é fosco. D02 |
-| `typography.font_size` | 14 pt | Grade | 10–20 pt, passo 0,5. Mapear `font.size` sem confundir pontos com pixels. T03 |
+| `typography.font_size` | 14 pt | Grade | 10–20 pt, passo 0,5. O painel usa passos de 0,5 pixel lógico e aceita de 6 a 128. T03 |
 | `typography.line_height` | 1,2 | Grade | 1–1,4, passo 0,05. Local ajustável, padrão 1,2. T03 |
-| `typography.family` | `""` | Grade | Sem preferência usa fallback. Hoje `font.family`. T03 |
+| `typography.family` | `""` | Grade | Vazio usa `monospace` no Linux. T03 |
 | `appearance.ui_scale` | 1,0 | Grade | 0,9–1,3, passo 0,1. Escala da interface independente da escala do monitor. D01 |
 | `window.opacity` | 1,0 | Ao vivo | 0,6–1, passo 0,05. Local aceita 0–1 ao vivo. Preservar arquivos existentes. C01 |
 | `window.background_blur` | 0 | Ao vivo | 0–64, passo 1. Depende do compositor no Linux. L02 |
@@ -56,7 +62,7 @@ A revisão [6a4306a](https://github.com/pioner92/metalterm/blob/6a4306a33ab287d3
 | `motion.status_bar_animation` | `"on"` | Ao vivo | `off`, `on`. Transição de caminho e contadores |
 | `motion.delete_mode` | `"shatter"` | Ao vivo | `off`, `iris`, `undertow`, `echo`, `bleed`, `unravel`, `recede`, `sublime`, `shatter` |
 | `motion.cursor_motion` | `"ease"` | Ao vivo | `off`, `ease`, `spring`, `smear`, `squash`, `phosphor`, `arc` |
-| `scroll.smooth` | `true` | Ao vivo | Localmente, `motion.smooth_scrolling` suaviza o deslocamento visual após passos de linha |
+| `scroll.smooth` | `true` | Ao vivo | Localmente, `scroll.smooth` suaviza o deslocamento visual após passos de linha |
 | `motion.duration` | 240 ms | Ao vivo | 0–600 ms, passo 20. Zero desativa as transições |
 | `motion.reduce_motion` | `"system"` | Ao vivo | `system`, `on`, `off`. Avaliar preferência do desktop |
 

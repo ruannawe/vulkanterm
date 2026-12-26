@@ -407,11 +407,22 @@ line_height = 1.4
     let save = |text: &str| {
         let tmp = root.join("vulkanterm/next");
         fs::write(&tmp, text).unwrap();
-        fs::rename(tmp, root.join("vulkanterm/config.toml")).unwrap();
+        let path = root.join("vulkanterm/settings.toml");
+        fs::rename(
+            tmp,
+            if path.exists() {
+                path
+            } else {
+                root.join("vulkanterm/config.toml")
+            },
+        )
+        .unwrap();
     };
+    // The theme picker will migrate this legacy file without restarting.
     save("[shell]\nscrollback=50001");
     marker("rejected invalid shell.scrollback");
-    save("[shell]\nscrollback=50000");
+    let legacy="[shell]\nscrollback=50000\n[font]\nsize=14.0 # preserve\n[motion]\nbuffer_lift='smooth'\nsmooth_scrolling=true";
+    save(legacy);
     marker("reload 50000");
     writeln!(app.0.stdin.as_mut().unwrap(), "@probe:select-history").unwrap();
     marker("history selection verified");
@@ -463,7 +474,17 @@ line_height = 1.4
             _ => {}
         }
     }
-    let saved = fs::read_to_string(root.join("vulkanterm/config.toml")).unwrap();
+    let saved = fs::read_to_string(root.join("vulkanterm/settings.toml")).unwrap();
+    assert_eq!(
+        fs::read_to_string(root.join("vulkanterm/config.toml")).unwrap(),
+        legacy
+    );
+    assert!(
+        saved.contains("font_size")
+            && saved.contains("feed_lift")
+            && saved.contains("[scroll]")
+            && saved.contains("# preserve")
+    );
     assert!(saved.contains("brushed-aluminium") && saved.contains("scrollback=50000"));
     let mut send = |cmd: &str| writeln!(app.0.stdin.as_mut().unwrap(), "{cmd}").unwrap();
     send(r"printf '\033[2J\033[H\033]8;;https://example.org\007link\033]8;;\007\n'");
@@ -613,7 +634,7 @@ line_height = 1.4
     capture("preferences.png", false);
     send("@probe:toggle-erase");
     wait_for("persistent erase setting", || {
-        fs::read_to_string(root.join("vulkanterm/config.toml"))
+        fs::read_to_string(root.join("vulkanterm/settings.toml"))
             .unwrap()
             .contains("delete_mode = \"off\"")
     });
@@ -667,7 +688,7 @@ fn resize_during_output() {
     let _weston = start_weston(root, &out, "--shell=desktop");
     fs::create_dir(root.join("vulkanterm")).unwrap();
     fs::write(
-        root.join("vulkanterm/config.toml"),
+        root.join("vulkanterm/settings.toml"),
         "[window]\nwidth=464\nheight=326\n[shell]\nscrollback=50000\n",
     )
     .unwrap();
@@ -746,7 +767,7 @@ fn ssh_terminfo() {
     let _weston = start_weston(root, &out, "--shell=desktop");
     fs::create_dir(root.join("vulkanterm")).unwrap();
     fs::write(
-        root.join("vulkanterm/config.toml"),
+        root.join("vulkanterm/settings.toml"),
         "[window]\nwidth=464\nheight=326\n",
     )
     .unwrap();
@@ -792,7 +813,7 @@ fn vttest_reports_and_cursor() {
     let _weston = start_weston(root, &out, "--shell=desktop");
     fs::create_dir(root.join("vulkanterm")).unwrap();
     fs::write(
-        root.join("vulkanterm/config.toml"),
+        root.join("vulkanterm/settings.toml"),
         "[window]\nwidth=752\nheight=448\n[typography]\nline_height=1.05\n",
     )
     .unwrap();

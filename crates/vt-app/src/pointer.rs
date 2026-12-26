@@ -540,7 +540,7 @@ impl AppState {
                 if delta != 0 {
                     let before = screen.scrollback();
                     self.scroll_history(delta);
-                    if self.motion.smooth_scrolling
+                    if self.scroll.smooth
                         && self.motion.enabled()
                         && self.active.session.as_ref().unwrap().screen().scrollback() != before
                     {

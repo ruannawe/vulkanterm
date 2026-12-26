@@ -1,4 +1,5 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use toml_edit::{DocumentMut, Item, Table};
 
 use serde::Deserialize;
 use tracing::{info, warn};
@@ -15,7 +16,7 @@ pub struct Config {
     pub typography: Typography,
     pub shell: ShellConfig,
     pub colors: ColorsConfig,
-    pub font: FontConfig,
+    pub scroll: Scroll,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -41,9 +42,8 @@ pub struct ColorsConfig {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
-pub struct FontConfig {
-    pub family: String,
-    pub size: f32,
+pub struct Scroll {
+    pub smooth: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -65,12 +65,9 @@ impl Default for ShellConfig {
     }
 }
 
-impl Default for FontConfig {
+impl Default for Scroll {
     fn default() -> Self {
-        Self {
-            family: "monospace".into(),
-            size: 14.0,
-        }
+        Self { smooth: true }
     }
 }
 
@@ -121,12 +118,16 @@ impl Default for Material {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
 pub struct Typography {
+    pub font_size: f32,
+    pub family: String,
     pub cursor: String,
     pub line_height: f32,
 }
 impl Default for Typography {
     fn default() -> Self {
         Self {
+            family: "monospace".into(),
+            font_size: 14.,
             cursor: "bar".into(),
             line_height: 1.2,
         }
@@ -146,7 +147,11 @@ impl Config {
     }
 
     pub fn parse(text: &str) -> Result<Self, String> {
-        let cfg: Self = toml::from_str(text).map_err(|e| e.to_string())?;
+        let mut cfg: Self =
+            toml_edit::de::from_document(settings_document(text)?).map_err(|e| e.to_string())?;
+        if cfg.typography.family.is_empty() {
+            cfg.typography.family = "monospace".into();
+        }
         for (field, valid) in [
             (
                 "motion.delete_mode",
@@ -157,8 +162,8 @@ impl Config {
                 matches!(cfg.motion.keypress.as_str(), "off" | "rise"),
             ),
             (
-                "motion.buffer_lift",
-                matches!(cfg.motion.buffer_lift.as_str(), "off" | "smooth"),
+                "motion.feed_lift",
+                matches!(cfg.motion.feed_lift.as_str(), "off" | "smooth"),
             ),
             ("motion.duration", cfg.motion.duration <= 600),
             (
@@ -203,8 +208,14 @@ impl Config {
             ("window.width", (1..=32768).contains(&cfg.window.width)),
             ("window.height", (1..=32768).contains(&cfg.window.height)),
             ("window.title", !cfg.window.title.contains('\0')),
-            ("font.size", (6.0..=128.0).contains(&cfg.font.size)),
-            ("font.family", !cfg.font.family.trim().is_empty()),
+            (
+                "typography.font_size",
+                (6.0..=128.0).contains(&cfg.typography.font_size),
+            ),
+            (
+                "typography.family",
+                !cfg.typography.family.trim().is_empty(),
+            ),
             (
                 "colors.foreground",
                 RgbaColor::from_hex(&cfg.colors.foreground, None).is_some(),
@@ -223,13 +234,14 @@ impl Config {
         Ok(cfg)
     }
 
-    /// Loads `~/.config/vulkanterm/config.toml` (or `$XDG_CONFIG_HOME/vulkanterm/config.toml`).
+    /// Loads `~/.config/vulkanterm/settings.toml` (or `$XDG_CONFIG_HOME/vulkanterm/settings.toml`).
     /// Falls back to defaults if the file is missing or cannot be parsed.
     pub fn load() -> Self {
         let Some(path) = config_path() else {
             return Self::default();
         };
 
+        let path = read_path(&path);
         match std::fs::read_to_string(&path) {
             Ok(contents) => match Self::parse(&contents) {
                 Ok(cfg) => {
@@ -237,13 +249,13 @@ impl Config {
                     cfg
                 }
                 Err(err) => {
-                    warn!(path = %path.display(), "failed to parse config.toml ({err}); using defaults");
+                    warn!(path = %path.display(), "failed to parse settings ({err}); using defaults");
                     Self::default()
                 }
             },
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => Self::default(),
             Err(err) => {
-                warn!(path = %path.display(), "failed to read config.toml ({err}); using defaults");
+                warn!(path = %path.display(), "failed to read settings ({err}); using defaults");
                 Self::default()
             }
         }
@@ -269,10 +281,49 @@ impl Config {
     }
 }
 
+// The canonical file always wins, even if it contains an error.
+pub fn read_path(path: &Path) -> PathBuf {
+    let old = path.with_file_name("config.toml");
+    if path.file_name().is_some_and(|n| n == "settings.toml") && !path.exists() && old.exists() {
+        old
+    } else {
+        path.to_owned()
+    }
+}
+
+// Share the migration between startup, live reload and panel edits.
+pub fn settings_document(text: &str) -> Result<DocumentMut, String> {
+    let mut doc = text.parse::<DocumentMut>().map_err(|e| e.to_string())?;
+    for (group, key, dest, name) in [
+        ("font", "family", "typography", "family"),
+        ("font", "size", "typography", "font_size"),
+        ("motion", "buffer_lift", "motion", "feed_lift"),
+        ("motion", "smooth_scrolling", "scroll", "smooth"),
+    ] {
+        if doc.get(dest).and_then(|t| t.get(name)).is_some() {
+            continue;
+        }
+        let Some(src) = doc.get_mut(group).and_then(Item::as_table_like_mut) else {
+            continue;
+        };
+        let Some(old) = src.key(key) else { continue };
+        let decor = old.leaf_decor().clone();
+        let value = src.remove(key).unwrap();
+        let table = doc
+            .entry(dest)
+            .or_insert(Item::Table(Table::new()))
+            .as_table_like_mut()
+            .ok_or_else(|| format!("invalid {dest}"))?;
+        table.insert(name, value);
+        *table.key_mut(name).unwrap().leaf_decor_mut() = decor;
+    }
+    Ok(doc)
+}
+
 pub fn config_path() -> Option<PathBuf> {
     if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME") {
         if !xdg.is_empty() {
-            return Some(PathBuf::from(xdg).join("vulkanterm").join("config.toml"));
+            return Some(PathBuf::from(xdg).join("vulkanterm").join("settings.toml"));
         }
     }
 
@@ -285,7 +336,7 @@ pub fn config_path() -> Option<PathBuf> {
         PathBuf::from(home)
             .join(".config")
             .join("vulkanterm")
-            .join("config.toml"),
+            .join("settings.toml"),
     )
 }
 
@@ -303,18 +354,21 @@ pub fn watch(app: &super::AppState) -> Result<(), Box<dyn std::error::Error>> {
     let fd = Inotify::init(InitFlags::IN_NONBLOCK | InitFlags::IN_CLOEXEC)?;
     fd.add_watch(
         dir,
-        AddWatchFlags::IN_CLOSE_WRITE | AddWatchFlags::IN_MOVED_TO,
+        AddWatchFlags::IN_CLOSE_WRITE
+            | AddWatchFlags::IN_MOVED_TO
+            | AddWatchFlags::IN_DELETE
+            | AddWatchFlags::IN_MOVED_FROM,
     )?;
     app.handle
         .insert_source(
             Generic::new(fd, Interest::READ, Mode::Level),
             move |_, fd, state| {
-                if fd
-                    .read_events()?
-                    .iter()
-                    .any(|e| e.name.as_deref() == path.file_name())
-                {
-                    match std::fs::read_to_string(&path)
+                let events = fd.read_events()?;
+                let active = read_path(&path);
+                if events.iter().any(|e| {
+                    e.name.as_deref() == active.file_name() || e.name.as_deref() == path.file_name()
+                }) {
+                    match std::fs::read_to_string(&active)
                         .map_err(|e| e.to_string())
                         .and_then(|s| Config::parse(&s))
                     {
@@ -334,7 +388,7 @@ pub fn watch(app: &super::AppState) -> Result<(), Box<dyn std::error::Error>> {
                             state.typography = c.typography;
                             state.picker = None;
                             state.apply_colors();
-                            state.font = c.font;
+                            state.scroll = c.scroll;
                             for pane in std::iter::once(&mut state.active)
                                 .chain(state.ws.hidden.values_mut())
                             {
@@ -393,15 +447,48 @@ mod tests {
     }
     #[test]
     fn legacy_config_defaults_text_settings() {
-        let cfg: Config = toml::from_str("[colors]\nbackground = '#abcdef'").unwrap();
-        assert_eq!(cfg.font.family, "monospace");
+        let cfg = Config::parse("[colors]\nbackground = '#abcdef'").unwrap();
+        assert_eq!(cfg.typography.family, "monospace");
         assert_eq!(cfg.foreground_rgba(), Config::default().foreground_rgba());
     }
 
     #[test]
+    fn metalterm_keys_override_legacy_values_individually() {
+        let text = r#"
+            [font]
+            family = "Old"
+            size = 18
+            [typography]
+            font_size = 13.5
+            [motion]
+            buffer_lift = "smooth"
+            feed_lift = "off"
+            smooth_scrolling = true
+            [scroll]
+            smooth = false
+        "#;
+        let c = Config::parse(text).unwrap();
+        assert_eq!(c.typography.family, "Old");
+        assert_eq!(c.typography.font_size, 13.5);
+        assert_eq!(c.motion.feed_lift, "off");
+        assert!(!c.scroll.smooth);
+        assert_eq!(
+            Config::parse("typography.family = ''")
+                .unwrap()
+                .typography
+                .family,
+            "monospace"
+        );
+        assert!(Config::parse("typography.font_size = 0").is_err());
+        assert!(Config::parse("scroll.smooth = 'false'").is_err());
+        assert!(Config::parse("motion.feed_lift = 'invalid'").is_err());
+    }
+
+    #[test]
     fn example_parses() {
-        let cfg: Config = Config::parse(include_str!("../../../docs/config.example.toml")).unwrap();
-        assert_eq!(cfg.font.size, 14.0);
+        let cfg: Config =
+            Config::parse(include_str!("../../../docs/settings.example.toml")).unwrap();
+        assert_eq!(cfg.typography.font_size, 14.0);
         assert_eq!(cfg.window.opacity, 1.0);
     }
 

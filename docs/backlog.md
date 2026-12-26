@@ -17,7 +17,7 @@ O escopo é reproduzir o [Metalterm 0.2.1 na revisão 6a4306a](https://github.co
 
 **T05 e T01** — A [seleção](../crates/vt-app/src/pointer.rs) acompanha o histórico da grade principal. O [E2E](e2e.md) cobre o arrasto por 46 linhas. Os testes Rust conferem recomposição com caracteres de largura dupla e descarte de linhas antigas. Ctrl+Shift+A seleciona o conteúdo retido e Ctrl+Shift+J revela a seleção. O [menu contextual](../crates/vt-app/src/context.rs) inclui cópia, colagem, divisões e limpeza. O [teste de redimensionamento](e2e.md#redimensionamento-durante-a-saída) preserva a seleção durante cinco ciclos de maximização e restauração com 10 mil linhas de saída.
 
-Seguimos o [modelo de configurações do Metalterm](https://github.com/pioner92/metalterm/blob/6a4306a33ab287d359da516ded21c34d30b21791/README.md#settings). A interface e o editor compartilham um TOML com recarga ao salvar. Mantemos o caminho local `~/.config/vulkanterm/config.toml` e a decoração negociada com o compositor. A [faixa de abas](design-ux.md) aparece por padrão a partir da segunda aba, independentemente da quantidade de painéis.
+Seguimos o [modelo de configurações do Metalterm](https://github.com/pioner92/metalterm/blob/6a4306a33ab287d359da516ded21c34d30b21791/README.md#settings). A interface e o editor compartilham um TOML com recarga ao salvar. Mantemos o caminho local `~/.config/vulkanterm/settings.toml` e a decoração negociada com o compositor. A [faixa de abas](design-ux.md) aparece por padrão a partir da segunda aba, independentemente da quantidade de painéis.
 
 <details>
 <summary>Evidências de implementação e limites por etapa</summary>
@@ -42,7 +42,7 @@ Seguimos o [modelo de configurações do Metalterm](https://github.com/pioner92/
 
 | ID | Estado | Entrega e aceite |
 |---|---|---|
-| C01 | Parcial | Evoluir o TOML com o [mapa de configurações](metalterm-config.md). Abrir o exemplo atual sem alterar a aparência, recarregar após salvamento atômico, apontar o campo inválido, preservar o último valor válido e manter o mesmo PID do shell. |
+| C01 | Parcial | O `settings.toml` usa os nomes da referência nos 22 campos em comum e migra os quatro nomes antigos na gravação. Seguir o [mapa de configurações](metalterm-config.md) para os outros 18 campos. Abrir o exemplo atual sem alterar a aparência, recarregar após salvamento atômico, apontar o campo inválido, preservar o último valor válido e manter o mesmo PID do shell. |
 | T01 | Parcial | Após C01, tornar o histórico ajustável de 0 a 50.000 linhas, com 10.000 como alvo para instalações novas. Estreitar e alargar a janela durante `seq 10000` e texto longo com CJK. Preservar linhas lógicas, posição de leitura, cursor, seleção e tamanho informado por `stty size`. Medir memória com 0, 10 mil e 50 mil. |
 | T02 | Parcial | Validar tela principal/alternativa, regiões de rolagem, reset, saída sincronizada, respostas a consultas de cursor e modos, títulos OSC 0/1/2 e cores OSC 4/10/11/12 e resets. O E2E cobre Vim, less, tmux e SSH com e sem a entrada de terminfo. O [vttest em 80 colunas](e2e.md#controle-do-cursor-com-vttest) cobre movimentos, alinhamento, DSR e atributos primários. Falta verificar a troca para 132 colunas. |
 | T03 | Parcial | Medir células pela fonte, suportar fallback, negrito, itálico, decorações, grafemas combinados, emoji ZWJ e largura dupla. Exercitar o limite do atlas sem perder glifos, inclusive após zoom e troca de monitor. |

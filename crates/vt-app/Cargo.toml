@@ -10,7 +10,7 @@ path = "src/main.rs"
 
 [dependencies]
 tempfile = "3"
-toml_edit = "0.22"
+toml_edit = { version = "0.22", features = ["serde"] }
 regex-automata = "0.4"
 regex-syntax = "0.8"
 unicode-width = "0.2"
@@ -24,7 +24,6 @@ smithay-client-toolkit.workspace = true
 wayland-client.workspace = true
 wayland-protocols.workspace = true
 serde.workspace = true
-toml.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true

@@ -4,10 +4,9 @@ use std::time::{Duration, Instant};
 #[derive(Clone, Debug, Deserialize)]
 #[serde(default)]
 pub struct Motion {
-    pub smooth_scrolling: bool,
     pub delete_mode: String,
     pub keypress: String,
-    pub buffer_lift: String,
+    pub feed_lift: String,
     pub cursor_motion: String,
     pub duration: u64,
     pub reduce_motion: String,
@@ -15,10 +14,9 @@ pub struct Motion {
 impl Default for Motion {
     fn default() -> Self {
         Self {
-            smooth_scrolling: true,
             delete_mode: "shatter".into(),
             keypress: "rise".into(),
-            buffer_lift: "smooth".into(),
+            feed_lift: "smooth".into(),
             cursor_motion: "ease".into(),
             duration: 240,
             reduce_motion: "off".into(),
@@ -211,7 +209,7 @@ impl Effects {
         }
         if self.prompt.replace(prompts).is_some_and(|n| n != prompts)
             && view.dock.is_some()
-            && m.buffer_lift == "smooth"
+            && m.feed_lift == "smooth"
         {
             self.lift = Some(now);
         }

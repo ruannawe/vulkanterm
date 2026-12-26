@@ -252,13 +252,14 @@ pub fn write_setting(
     key: &str,
     mut value: toml_edit::Value,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    use toml_edit::{DocumentMut, Item, Table};
-    let read = || match fs::read_to_string(path) {
+    use toml_edit::{Item, Table};
+    let source = crate::config::read_path(path);
+    let read = || match fs::read_to_string(&source) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
         r => r,
     };
     let before = read()?;
-    let mut doc = before.parse::<DocumentMut>()?;
+    let mut doc = crate::config::settings_document(&before)?;
     let table = doc
         .entry(group)
         .or_insert(Item::Table(Table::new()))
@@ -277,7 +278,11 @@ pub fn write_setting(
     if read()? != before || path.is_symlink() {
         return Err("File changed or is a symbolic link".into());
     }
-    tmp.persist(path)?;
+    if source != path {
+        tmp.persist_noclobber(path)?;
+    } else {
+        tmp.persist(path)?;
+    }
     Ok(())
 }
 
@@ -333,6 +338,41 @@ impl AppState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn first_edit_migrates_old_settings_and_keeps_the_original() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = dir.path().join("config.toml");
+        let path = dir.path().join("settings.toml");
+        let before = "# legacy\n[font]\nfamily='Example'\n# text\nsize=15 # px\n[motion]\nbuffer_lift='off'\nsmooth_scrolling=false\n[external]\nkeep=123\n";
+        fs::write(&old, before).unwrap();
+        assert_eq!(crate::config::read_path(&path), old);
+        save(&path, "metalterm").unwrap();
+        assert_eq!(crate::config::read_path(&path), path);
+        assert_eq!(fs::read_to_string(&old).unwrap(), before);
+        let text = fs::read_to_string(&path).unwrap();
+        for fragment in [
+            "# legacy",
+            "# text",
+            "# px",
+            "keep=123",
+            "[typography]",
+            "font_size",
+            "feed_lift",
+            "[scroll]",
+        ] {
+            assert!(text.contains(fragment), "{text}");
+        }
+        assert!(!text.contains("buffer_lift") && !text.contains("smooth_scrolling"));
+        let c = Config::parse(&text).unwrap();
+        assert_eq!(c.typography.family, "Example");
+        assert_eq!(c.typography.font_size, 15.);
+        assert_eq!(c.motion.feed_lift, "off");
+        assert!(!c.scroll.smooth);
+        fs::write(&path, "[broken").unwrap();
+        assert!(save(&path, "metalterm").is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "[broken");
+    }
+
     #[test]
     fn themes_preserve_user_toml() {
         let dir = tempfile::tempdir().unwrap();

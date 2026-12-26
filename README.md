@@ -78,23 +78,43 @@ Ctrl+C and Ctrl+D reach the running program. Ctrl+D at an empty prompt can exit 
 
 Click the gear or press **Ctrl+,**. Tab changes sections, ↑ and ↓ select an option, ← and → save changes, and Esc closes the panel. To disable animations such as the [Backspace effect](docs/visual/shatter.png), enable **Motion → Reduce motion**.
 
-Settings share one optional file with your editor, `~/.config/vulkanterm/config.toml` or `$XDG_CONFIG_HOME/vulkanterm/config.toml`. Here's a small example.
+The settings panel and your editor share `~/.config/vulkanterm/settings.toml`. If you set `XDG_CONFIG_HOME`, the file lives at `$XDG_CONFIG_HOME/vulkanterm/settings.toml`. The file is optional.
+
+VulkanTerm uses Metalterm's key names for shared options. Supported values and defaults can differ. The [settings comparison](docs/metalterm-config.md) lists the differences.
 
 ```toml
-[font]
+[typography]
 family = "monospace"
-size = 14.0
+font_size = 14.0
 
 [shell]
 scrollback = 10000
 input_dock = true
-git_status = false
+
+[motion]
+feed_lift = "smooth"
+
+[scroll]
+smooth = true
 
 [appearance]
 theme = "metalterm"
 ```
 
-See the [full example](docs/config.example.toml) and run `vulkanterm --list-themes` for available palettes. Saving reloads the file. If validation fails during a reload, the last valid configuration stays active. Initial dimensions apply to new windows and shell changes apply to new sessions. Reducing scrollback discards the oldest lines.
+See the [full example](docs/settings.example.toml) and run `vulkanterm --list-themes` for available palettes. Saving reloads the file. If validation fails during a reload, the last valid configuration stays active. Initial dimensions apply to new windows and shell changes apply to new sessions. Reducing scrollback discards the oldest lines.
+
+### Upgrading from config.toml
+
+VulkanTerm reads `config.toml` until `settings.toml` exists. The first change saved through Settings or the theme picker creates `settings.toml` from your current file and leaves the original intact. If both files exist, edit only `settings.toml`.
+
+Older keys still work. When both names are present, the new name takes precedence.
+
+| Previous key | Current key |
+|---|---|
+| `font.family` | `typography.family` |
+| `font.size` | `typography.font_size` |
+| `motion.buffer_lift` | `motion.feed_lift` |
+| `motion.smooth_scrolling` | `scroll.smooth` |
 
 ## Development and testing
 
