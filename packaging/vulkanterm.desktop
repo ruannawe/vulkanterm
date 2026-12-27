@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=VulkanTerm
+GenericName=Terminal Emulator
+Comment=Open a Vulkan-accelerated Wayland terminal
+Exec=vulkanterm
+Icon=vulkanterm
+Terminal=false
+Categories=System;TerminalEmulator;
+Keywords=shell;command;console;

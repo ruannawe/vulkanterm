@@ -66,7 +66,23 @@ fn main() {
     init_logging();
 
     if let Err(err) = run() {
-        error!("{err}");
+        use std::io::IsTerminal;
+        eprintln!("VulkanTerm: {err}");
+        // Desktop launchers usually hide stderr. Notifications are best effort.
+        if !std::io::stderr().is_terminal()
+            && std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some()
+        {
+            let _ = std::process::Command::new("notify-send")
+                .args([
+                    "--app-name=VulkanTerm",
+                    "--",
+                    "VulkanTerm",
+                    &err.to_string(),
+                ])
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn();
+        }
         std::process::exit(1);
     }
 }
@@ -104,19 +120,24 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             return Err("unexpected argument".into());
         }
     }
+    // Try the actual connection, including inherited sockets and nested compositors.
+    let conn = Connection::connect_to_env().map_err(|err| format!(
+        "This environment is not compatible with VulkanTerm. Start it in a Wayland desktop session. X11 alone is not supported.\nWayland connection failed: {err}"
+    ))?;
     let config = Config::load();
     // Resolve desktop preferences before handling keyboard events.
     motion::system_reduced();
     let background = config.background_rgba();
 
-    let conn = Connection::connect_to_env()?;
     let (globals, event_queue) = registry_queue_init::<AppState>(&conn)?;
     let qh = event_queue.handle();
 
     let registry_state = RegistryState::new(&globals);
     let output_state = OutputState::new(&globals, &qh);
     let compositor_state = CompositorState::bind(&globals, &qh)?;
-    let xdg_shell = XdgShell::bind(&globals, &qh)?;
+    let xdg_shell = XdgShell::bind(&globals, &qh).map_err(|err| {
+        format!("Incompatible Wayland compositor. VulkanTerm requires xdg-shell: {err}")
+    })?;
 
     let surface = compositor_state.create_surface(&qh);
     // Clean tiling-first window: request server-side decorations (no CSD on Hyprland / Sway).
@@ -224,6 +245,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         probe: probe::Probe::from_env(),
         next_sync: None,
         exit: false,
+        renderer_error: None,
     };
 
     app.apply_colors();
@@ -247,6 +269,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     // Explicitly destroy Vulkan resources before tearing down Wayland objects.
     app.renderer.take();
+    if let Some(err) = app.renderer_error {
+        return Err(format!("VulkanTerm could not initialize Vulkan. Install the Vulkan loader and a compatible graphics driver with Wayland support.\nVulkan initialization failed: {err}").into());
+    }
     Ok(())
 }
 
@@ -326,6 +351,7 @@ struct AppState {
     probe: Option<probe::Probe>,
     next_sync: Option<std::time::Instant>,
     exit: bool,
+    renderer_error: Option<vt_gpu::GpuError>,
 }
 
 impl AppState {
@@ -392,7 +418,7 @@ impl AppState {
                 true
             }
             Err(err) => {
-                error!("failed to initialize Vulkan renderer: {err}");
+                self.renderer_error = Some(err);
                 self.exit = true;
                 false
             }

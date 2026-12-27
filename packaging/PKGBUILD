@@ -1,0 +1,19 @@
+# Local binary package. Copy this recipe to the workspace root before running makepkg.
+pkgname=vulkanterm
+pkgver=$("$startdir"/target/release/vulkanterm --version | cut -d' ' -f2)
+pkgrel=${PKG_RELEASE:-1}
+pkgdesc='Wayland terminal rendered with Vulkan'
+arch=('x86_64')
+url='https://github.com/ruannawe/vulkanterm'
+license=('MIT OR Apache-2.0')
+depends=('glibc' 'gcc-libs' 'wayland' 'libxkbcommon' 'vulkan-icd-loader')
+optdepends=('vulkan-driver: Vulkan support for your GPU'
+            'ttf-dejavu: monospace font'
+            'libnotify: desktop error notifications'
+            'xdg-utils: open links')
+options=('!debug' '!strip')
+
+package() {
+    cd "$startdir"
+    sh packaging/install.sh "$pkgdir/usr"
+}

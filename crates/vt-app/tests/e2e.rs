@@ -167,6 +167,27 @@ fn start_app(root: &Path, out: &Path, redraws: usize) -> Process {
 }
 
 #[test]
+#[ignore = "requires Weston with GL and the Vulkan loader"]
+fn missing_vulkan_driver() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let _weston = start_weston(root, root, "--shell=kiosk");
+    let output = command_in(root, env!("CARGO_BIN_EXE_vulkanterm"))
+        .env_remove("DBUS_SESSION_BUS_ADDRESS")
+        .env("VK_DRIVER_FILES", root.join("missing.json"))
+        .env("VK_ICD_FILENAMES", root.join("missing.json"))
+        .env("RUST_LOG", "off")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let msg = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        msg.contains("could not initialize Vulkan") && msg.contains("graphics driver"),
+        "{msg}"
+    );
+}
+
+#[test]
 #[ignore = "requires Weston with GL, Vulkan and a monospace font"]
 fn wayland_vulkan() {
     let dir = tempfile::tempdir().unwrap();
