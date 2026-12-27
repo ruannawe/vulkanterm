@@ -2,101 +2,16 @@
 
 A native Wayland terminal for Linux, written in Rust and rendered with Vulkan.
 
-## Why I built it
+## Features
 
-The first thing I noticed after using [Metalterm](https://github.com/pioner92/metalterm) on my Mac for a while was a habit I'd lost. I used to pause before hitting Enter on a command that might dump thousands of lines into my terminal. Would it freeze? Should I pipe it to `less` first?
+- **Terminal.** Run your shell with 10,000 lines of scrollback by default. Search with **Ctrl+Shift+F** or select text across wrapped lines.
+- **Tabs and split panes.** Open a [tab](docs/visual/tabs.png) with **Ctrl+Shift+T**. [Split the current pane](docs/visual/panes.png) to the right with **Ctrl+Shift+D** or down with **Ctrl+Shift+E**. Each pane has its own shell, scrollback, and status bar.
+- **Command palette.** Press **Ctrl+Shift+P** to [find commands](docs/visual/palette.png), switch themes, or manage panes.
+- **Themes.** Preview colors and materials with the arrow keys in the theme picker. Press **Enter** to save your choice.
+- **Shell integration.** Bash, Zsh, and Fish support a docked prompt and navigation between commands. Nushell uses its native integration. Bash and Zsh also support [command suggestions](#command-suggestions).
+- **Wayland input.** Compose text with an input method or dead keys. Use **Ctrl+click** to open HTTP and HTTPS links.
 
-With Metalterm, I just hit Enter.
-
-It was fast, fluid, and beautiful. Watching all that output fly by while I was still in control made me feel a little like Tom Cruise in *Minority Report*. It felt like the hardware and software were working in perfect sync.
-
-I wanted that feeling on Linux, too. That's why I started VulkanTerm.
-
-![VulkanTerm showing a build and a Bash prompt docked below the output](docs/visual/dock.png)
-
-VulkanTerm is an independent project in active development. The goal is to bring that experience to Wayland. There's still work to do on text selection, font rendering, and compatibility with full-screen terminal applications. See the [parity backlog](docs/backlog.md) for the current gaps.
-
-## Try it
-
-You'll need a Wayland session, a Vulkan driver, and a monospace font. To build from source, install Rust, Cargo, `pkg-config`, the Wayland and `libxkbcommon` development files, and `glslangValidator` from glslang.
-
-```sh
-git clone https://github.com/ruannawe/vulkanterm.git
-cd vulkanterm
-cargo run --locked --release -p vulkanterm
-```
-
-On Nix, run the following from the repository root to use the included development environment.
-
-```sh
-nix-shell --run 'cargo run --locked --release -p vulkanterm'
-```
-
-The terminal starts `shell.command` if configured, otherwise `$SHELL` or `/bin/sh`. Use `--working-directory DIR` to choose a starting directory. Run `vulkanterm --help` for the other options.
-
-### Using SSH
-
-VulkanTerm sets `TERM=xterm-256color`. OpenSSH sends this value when it requests a remote PTY. Run `tput colors` on the remote host to check its terminfo entry. If the host reports an unknown terminal and has the basic `xterm` entry, reconnect with `TERM=xterm ssh user@host`. This limits colors for that connection and leaves your local settings intact.
-
-## A quick tour
-
-[Split panes](docs/visual/panes.png) let you keep a build running next to your editor. Each pane has its own shell, scrollback, and status bar. The [tab bar](docs/visual/tabs.png) appears when you open a second tab. Window controls follow the decoration mode negotiated with the Wayland compositor.
-
-Bash, Zsh, and Fish have built-in session integrations. Nushell uses its native integration. With a compatible prompt, the input dock keeps a single line of input near the bottom of the pane. When Bash or Zsh asks for a continuation line (for example, after an unclosed quote), the command stays on the terminal grid. Selecting across lines preserves newlines and indentation and skips the secondary prompt. The dock returns after execution or Ctrl+C. Turn off **Shell → Input dock** to keep your usual prompt layout.
-
-With Zsh, you can reload your prompt with `source ~/.zshrc`. VulkanTerm refreshes the input dock after the theme runs and checks whether the right arrow is still available for suggestions. The [reload test](docs/e2e.md#recarga-do-zsh) uses `zsh-syntax-highlighting`.
-
-### Command suggestions
-
-In Bash and Zsh, start typing a previous command in the input dock. The most recent matching command appears in dim text after the cursor. Press **→** to insert the suggested ending, then **Enter** to run it. Pressing Enter directly runs only what you typed.
-
-When history has no match, the dock can complete subcommands such as `git st` → `git status` and `docker compose bu` → `docker compose build`. The [built-in list](crates/vt-shell/src/completion/catalog.rs) covers Git, Homebrew, Docker, npm, GitHub CLI, Cargo, kubectl, uv, Terraform and OpenTofu. It runs locally without invoking those tools. The rankings and command names come from [MetalTerm](https://github.com/pioner92/metalterm/blob/6a4306a33ab287d359da516ded21c34d30b21791/crates/mt-core/src/completion.rs) under the [MIT license](crates/vt-shell/src/completion/LICENSE).
-
-Each pane uses up to 256 recent entries from its own shell. When the shell imports shared history, suggestions pick up those entries at the next prompt. The shell controls which commands it remembers and whether they persist between sessions. VulkanTerm keeps the suggestions in memory and leaves your startup files alone. Suggestions require bracketed paste, the default right-arrow bindings and enough space for the whole line. Existing providers such as `zsh-autosuggestions` take priority.
-
-| Shortcut | Action |
-| --- | --- |
-| Ctrl+, | Open [Settings](docs/visual/preferences.png) |
-| Ctrl+Shift+P | Open the [command palette](docs/visual/palette.png). Search for **Themes** to preview a theme with the arrow keys |
-| Ctrl+Shift+F | [Find](docs/visual/search.png) selected text or enter a query. Enter and Shift+Enter move between matches |
-| Alt+C / R / W in Find | Toggle case sensitivity, regular expressions, or whole words |
-| Ctrl+Shift+A / J | Select all retained text in the focused pane or scroll to the nearest edge of the selection |
-| Ctrl+Shift+K | Clear the primary screen and scrollback, keeping the cursor line |
-| Ctrl+Shift+C / V | Copy or paste |
-| Shift+Page Up / Page Down | Scroll through history. Shift+Home / End jumps to the top or bottom |
-| Ctrl+Shift+↑ / ↓ | Jump between prompts with OSC 133 integration |
-| Ctrl+Shift+N / T | Open a window or tab |
-| Ctrl+Page Up / Page Down | Switch tabs. Add Shift to reorder them or use Alt+1 through Alt+9 to pick a tab |
-| Ctrl+Shift+B / R | Toggle the single-tab bar or rename the tab |
-| Ctrl+Shift+D / E | Split right or down. The palette also offers left and up |
-| Ctrl+Shift+Tab / Z | Cycle through panes or toggle pane zoom |
-| Ctrl+Alt+Arrow keys | Focus a neighboring pane |
-| Ctrl+Shift+= | Equalize splits. Drag a divider to resize and press Esc to cancel |
-| Ctrl+Shift+W | Close the focused pane. If prompted, press Enter to confirm or Esc to cancel |
-
-Right-click a pane to open its [context menu](docs/visual/context.png). Copy, paste, split in any direction, or clear the buffer. Use ↑ and ↓ to navigate, Enter to choose, and Esc to dismiss. When an application captures the mouse, use Shift+right-click for the terminal menu.
-
-Drag to select, double-click a word, or triple-click a line. Keep dragging after a double or triple click to extend by whole words or lines. Paths and addresses such as `user@host:/tmp/a-b` stay together. Scroll while dragging to select across multiple screens. On the main grid, selections follow text as it wraps on resize. If either endpoint falls out of retained history, the selection clears. Shift+click and Shift+Arrow extend a selection from its original anchor. In a single-line input dock with shell integration, Shift+Left and Shift+Right follow the cursor reported by the shell. Hold Shift to select when a terminal application captures the mouse. Ctrl+click opens HTTP(S) links with `xdg-open`.
-
-In full-screen programs such as `less`, scrolling sends arrow keys unless the program captures the mouse or disables alternate scrolling. In the shell, scrolling moves through the terminal history.
-
-On Wayland compositors with `text-input-v3`, the terminal, Find, command palette, and tab rename field show an underlined preview while you compose text. The shell receives only confirmed text. VulkanTerm shares the contents of these three editable fields with the input method and keeps the terminal grid private. Dead keys use the system XKB compose table even without the Wayland extension.
-
-Ctrl+C and Ctrl+D reach the running program. With a non-Latin keyboard layout, Ctrl shortcuts use the physical US key positions. Applications using Kitty key disambiguation still receive the layout character. Ctrl+D at an empty prompt can exit the shell. Paste accepts up to 1 MiB of UTF-8 text and converts line breaks and tabs to spaces unless the application enables bracketed paste.
-
-### Kitty keyboard protocol
-
-Applications can enable the Kitty keyboard protocol to distinguish Ctrl+Enter from Enter and Escape from the start of an escape sequence. VulkanTerm supports disambiguation (1), alternate keys (4) and associated text (16). Each pane keeps separate settings for its main and alternate screens. Shell input stays unchanged until a program opts in.
-
-### Synchronized output
-
-Programs can group screen updates with DECSET 2026. Each pane keeps its previous contents visible while the program draws. Cursor and mode queries still reflect the live state. If the program leaves the update open, VulkanTerm releases it after 150 ms. No configuration is required.
-
-### Terminal colors
-
-Programs can query all 256 palette entries with OSC 4 and change the first 16 ANSI colors. OSC 10, 11 and 12 set or query the default text, background and grid cursor colors. Changes are local to each pane. OSC 104 restores the ANSI palette or selected entries. OSC 110, 111 and 112 restore the corresponding colors from the current theme.
-
-## Configuration
+## Settings
 
 Click the gear or press **Ctrl+,**. Tab changes sections, ↑ and ↓ select an option, ← and → save changes, and Esc closes the panel. To disable animations such as the [Backspace effect](docs/visual/shatter.png), enable **Motion → Reduce motion**.
 
@@ -138,9 +53,27 @@ Older keys still work. When both names are present, the new name takes precedenc
 | `motion.buffer_lift` | `motion.feed_lift` |
 | `motion.smooth_scrolling` | `scroll.smooth` |
 
-## Development and testing
+## Requirements
 
-The [Wayland app](crates/vt-app) coordinates the [Vulkan renderer](crates/vt-gpu), [glyph atlas](crates/vt-atlas), [PTY and terminal grid](crates/vt-shell), and [UI state](crates/vt-ui). Set `RUST_LOG=debug` for diagnostic logs.
+You'll need a Wayland session, a Vulkan driver, and a monospace font. To build from source, install Rust, Cargo, `pkg-config`, the Wayland and `libxkbcommon` development files, and `glslangValidator` from glslang.
+
+## Build and run
+
+```sh
+git clone https://github.com/ruannawe/vulkanterm.git
+cd vulkanterm
+cargo run --locked --release -p vulkanterm
+```
+
+On Nix, run the following from the repository root to use the included development environment.
+
+```sh
+nix-shell --run 'cargo run --locked --release -p vulkanterm'
+```
+
+The terminal starts `shell.command` if configured, otherwise `$SHELL` or `/bin/sh`. Use `--working-directory DIR` to choose a starting directory. Run `vulkanterm --help` for the other options.
+
+## Test
 
 ```sh
 nix-shell --run 'cargo test --locked --release --workspace'
@@ -150,8 +83,90 @@ nix-shell --run 'VT_TEST_TUIS=1 VT_TEST_SHELLS=1 cargo test --locked --release -
 
 The input test uses a private headless Sway session, a test input method, and wtype for dead keys. The other graphical tests use isolated Weston compositors. The vttest scenario checks cursor movement, alignment and terminal reports on an 80-column grid. The SSH test runs as a regular user with OpenSSH, ncurses and Bubblewrap. It opens no listening port and requires unprivileged user namespaces. The desktop test maximizes and restores the window during 10,000 lines of output, then verifies the text, selection, cursor, and PTY dimensions. The kiosk test exercises real shells, selection, clipboard, and scrollback. With `VT_TEST_TUIS=1`, it also runs less, Vim, and tmux from the Nix development shell. Screenshots and measurements are written to `target/tmp/vulkanterm-e2e/`. The [test guide](docs/e2e.md), [design notes](docs/design-ux.md), [settings comparison](docs/metalterm-config.md), and [Vulkan backend notes](docs/vulkan-backend.md) are in Portuguese.
 
+## Shell integration
+
+Bash, Zsh, and Fish have built-in session integrations. Nushell uses its native integration. With a compatible prompt, the input dock keeps a single line of input near the bottom of the pane. When Bash or Zsh asks for a continuation line (for example, after an unclosed quote), the command stays on the terminal grid. Selecting across lines preserves newlines and indentation and skips the secondary prompt. The dock returns after execution or Ctrl+C. Turn off **Shell → Input dock** to keep your usual prompt layout.
+
+With Zsh, you can reload your prompt with `source ~/.zshrc`. VulkanTerm refreshes the input dock after the theme runs and checks whether the right arrow is still available for suggestions. The [reload test](docs/e2e.md#recarga-do-zsh) uses `zsh-syntax-highlighting`.
+
+### Command suggestions
+
+In Bash and Zsh, start typing a previous command in the input dock. The most recent matching command appears in dim text after the cursor. Press **→** to insert the suggested ending, then **Enter** to run it. Pressing Enter directly runs only what you typed.
+
+When history has no match, the dock can complete subcommands such as `git st` → `git status` and `docker compose bu` → `docker compose build`. The [built-in list](crates/vt-shell/src/completion/catalog.rs) covers Git, Homebrew, Docker, npm, GitHub CLI, Cargo, kubectl, uv, Terraform and OpenTofu. It runs locally without invoking those tools. The rankings and command names come from [MetalTerm](https://github.com/pioner92/metalterm/blob/6a4306a33ab287d359da516ded21c34d30b21791/crates/mt-core/src/completion.rs) under the [MIT license](crates/vt-shell/src/completion/LICENSE).
+
+Each pane uses up to 256 recent entries from its own shell. When the shell imports shared history, suggestions pick up those entries at the next prompt. The shell controls which commands it remembers and whether they persist between sessions. VulkanTerm keeps the suggestions in memory and leaves your startup files alone. Suggestions require bracketed paste, the default right-arrow bindings and enough space for the whole line. Existing providers such as `zsh-autosuggestions` take priority.
+
+### Using SSH
+
+VulkanTerm sets `TERM=xterm-256color`. OpenSSH sends this value when it requests a remote PTY. Run `tput colors` on the remote host to check its terminfo entry. If the host reports an unknown terminal and has the basic `xterm` entry, reconnect with `TERM=xterm ssh user@host`. This limits colors for that connection and leaves your local settings intact.
+
+## Keyboard and mouse
+
+| Shortcut | Action |
+| --- | --- |
+| Ctrl+, | Open [Settings](docs/visual/preferences.png) |
+| Ctrl+Shift+P | Open the [command palette](docs/visual/palette.png). Search for **Themes** to preview a theme with the arrow keys |
+| Ctrl+Shift+F | [Find](docs/visual/search.png) selected text or enter a query. Enter and Shift+Enter move between matches |
+| Alt+C / R / W in Find | Toggle case sensitivity, regular expressions, or whole words |
+| Ctrl+Shift+A / J | Select all retained text in the focused pane or scroll to the nearest edge of the selection |
+| Ctrl+Shift+K | Clear the primary screen and scrollback, keeping the cursor line |
+| Ctrl+Shift+C / V | Copy or paste |
+| Shift+Page Up / Page Down | Scroll through history. Shift+Home / End jumps to the top or bottom |
+| Ctrl+Shift+↑ / ↓ | Jump between prompts with OSC 133 integration |
+| Ctrl+Shift+N / T | Open a window or tab |
+| Ctrl+Page Up / Page Down | Switch tabs. Add Shift to reorder them or use Alt+1 through Alt+9 to pick a tab |
+| Ctrl+Shift+B / R | Toggle the single-tab bar or rename the tab |
+| Ctrl+Shift+D / E | Split right or down. The palette also offers left and up |
+| Ctrl+Shift+Tab / Z | Cycle through panes or toggle pane zoom |
+| Ctrl+Alt+Arrow keys | Focus a neighboring pane |
+| Ctrl+Shift+= | Equalize splits. Drag a divider to resize and press Esc to cancel |
+| Ctrl+Shift+W | Close the focused pane. If prompted, press Enter to confirm or Esc to cancel |
+
+The tab bar appears when you open a second tab. Window controls follow the decoration mode negotiated with the Wayland compositor.
+
+Right-click a pane to open its [context menu](docs/visual/context.png). Copy, paste, split in any direction, or clear the buffer. Use ↑ and ↓ to navigate, Enter to choose, and Esc to dismiss. When an application captures the mouse, use Shift+right-click for the terminal menu.
+
+Drag to select, double-click a word, or triple-click a line. Keep dragging after a double or triple click to extend by whole words or lines. Paths and addresses such as `user@host:/tmp/a-b` stay together. Scroll while dragging to select across multiple screens. On the main grid, selections follow text as it wraps on resize. If either endpoint falls out of retained history, the selection clears. Shift+click and Shift+Arrow extend a selection from its original anchor. In a single-line input dock with shell integration, Shift+Left and Shift+Right follow the cursor reported by the shell. Hold Shift to select when a terminal application captures the mouse. Ctrl+click opens HTTP(S) links with `xdg-open`.
+
+In full-screen programs such as `less`, scrolling sends arrow keys unless the program captures the mouse or disables alternate scrolling. In the shell, scrolling moves through the terminal history.
+
+On Wayland compositors with `text-input-v3`, the terminal, Find, command palette, and tab rename field show an underlined preview while you compose text. The shell receives only confirmed text. VulkanTerm shares the contents of these three editable fields with the input method and keeps the terminal grid private. Dead keys use the system XKB compose table even without the Wayland extension.
+
+Ctrl+C and Ctrl+D reach the running program. With a non-Latin keyboard layout, Ctrl shortcuts use the physical US key positions. Applications using Kitty key disambiguation still receive the layout character. Ctrl+D at an empty prompt can exit the shell. Paste accepts up to 1 MiB of UTF-8 text and converts line breaks and tabs to spaces unless the application enables bracketed paste.
+
+### Kitty keyboard protocol
+
+Applications can enable the Kitty keyboard protocol to distinguish Ctrl+Enter from Enter and Escape from the start of an escape sequence. VulkanTerm supports disambiguation (1), alternate keys (4) and associated text (16). Each pane keeps separate settings for its main and alternate screens. Shell input stays unchanged until a program opts in.
+
+### Synchronized output
+
+Programs can group screen updates with DECSET 2026. Each pane keeps its previous contents visible while the program draws. Cursor and mode queries still reflect the live state. If the program leaves the update open, VulkanTerm releases it after 150 ms. No configuration is required.
+
+### Terminal colors
+
+Programs can query all 256 palette entries with OSC 4 and change the first 16 ANSI colors. OSC 10, 11 and 12 set or query the default text, background and grid cursor colors. Changes are local to each pane. OSC 104 restores the ANSI palette or selected entries. OSC 110, 111 and 112 restore the corresponding colors from the current theme.
+
+## Layout
+
+The [Wayland app](crates/vt-app) coordinates the [Vulkan renderer](crates/vt-gpu), [glyph atlas](crates/vt-atlas), [PTY and terminal grid](crates/vt-shell), and [UI state](crates/vt-ui). Set `RUST_LOG=debug` for diagnostic logs.
+
+## Why I built it
+
+The first thing I noticed after using [Metalterm](https://github.com/pioner92/metalterm) on my Mac for a while was a habit I'd lost. I used to pause before hitting Enter on a command that might dump thousands of lines into my terminal. Would it freeze? Should I pipe it to `less` first?
+
+With Metalterm, I just hit Enter.
+
+It was fast, fluid, and beautiful. Watching all that output fly by while I was still in control made me feel a little like Tom Cruise in *Minority Report*. It felt like the hardware and software were working in perfect sync.
+
+I wanted that feeling on Linux, too. That's why I started VulkanTerm.
+
+VulkanTerm is an independent project in active development. The goal is to bring that experience to Wayland. There's still work to do on text selection, font rendering, and compatibility with full-screen terminal applications. See the [parity backlog](docs/backlog.md) for the current gaps.
+
 ## Credits
 
 Thank you to [Alex Shumihin and Metalterm](https://github.com/pioner92/metalterm) for the inspiration and the [color palettes](crates/vt-app/METALTERM-LICENSE). VulkanTerm uses its own material shader and a [locally modified version of vt100](vendor/vt100/LOCAL.md) for reflow and navigation.
+
+## License
 
 The workspace is licensed under MIT or Apache-2.0, at your option. See also the [Metalterm](crates/vt-app/METALTERM-LICENSE) and [vt100](vendor/vt100/LICENSE) license notices.

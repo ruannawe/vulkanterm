@@ -4,7 +4,7 @@ O teste em `crates/vt-app/tests/e2e.rs` executa o binário real com uma saída v
 
 ## Execução
 
-Use o comando do [README](../README.md#development-and-testing). Fora do Nix, instale também Weston com suporte a headless, GL, desktop, kiosk, `--fake-seat` e `weston-screenshooter`, uma fonte monoespaçada e `getconf`. Os testes usam `/bin/sh`, `stty` e `seq`. O teste precisa de acesso a `/proc` e de drivers compatíveis. Confira o dispositivo selecionado em `app.log` antes de comparar máquinas.
+Use o comando do [README](../README.md#test). Fora do Nix, instale também Weston com suporte a headless, GL, desktop, kiosk, `--fake-seat` e `weston-screenshooter`, uma fonte monoespaçada e `getconf`. Os testes usam `/bin/sh`, `stty` e `seq`. O teste precisa de acesso a `/proc` e de drivers compatíveis. Confira o dispositivo selecionado em `app.log` antes de comparar máquinas.
 
 A execução normal de `cargo test` dispensa o compositor. A opção `--features e2e` compila a instrumentação e `--ignored` seleciona os testes gráficos. Use `--test-threads=1` para evitar que o teste de redimensionamento interfira nas medidas de desempenho. Apenas o processo criado pelo teste recebe `VT_E2E_REDRAWS` para forçar os redesenhos.
 
