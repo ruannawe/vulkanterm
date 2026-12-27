@@ -4,6 +4,19 @@ A native Wayland terminal for Linux, written in Rust and rendered with Vulkan.
 
 ![VulkanTerm on Wayland showing split panes, a search through the output of seq 100000, and a live theme preview](docs/visual/vulkanterm.gif)
 
+## Install
+
+VulkanTerm needs a **Wayland** desktop, a working Vulkan driver and a monospace font. X11 alone is unsupported.
+
+For x86-64 test builds, sign in to GitHub, open the [Linux packages workflow](https://github.com/ruannawe/vulkanterm/actions/workflows/packages.yml), select the latest successful run on **main** and download **vulkanterm-linux-x86_64** under **Artifacts**. Extract the ZIP into an empty directory and open a terminal there. Check the files with `sha256sum -c SHA256SUMS`, then run the command for your distribution.
+
+| Distribution | Install the downloaded package |
+|---|---|
+| Ubuntu 22.04 (Debian untested) | `sudo apt install ./vulkanterm_*.deb` |
+| Arch Linux | `sudo pacman -U ./vulkanterm-*.pkg.tar.zst` |
+
+Open **VulkanTerm** from the application menu or run `vulkanterm`. To update, install a newer build the same way. These packages do not add a software repository. See the [distribution plan](docs/packaging.md) for tested environments and planned update channels.
+
 ## Features
 
 - **Terminal.** Run your shell with 10,000 lines of scrollback by default. Search with **Ctrl+Shift+F** or select text across wrapped lines.
@@ -68,6 +81,8 @@ git clone https://github.com/ruannawe/vulkanterm.git
 cd vulkanterm
 cargo run --locked --release -p vulkanterm
 ```
+
+To install the release build for your user, run `sh packaging/install.sh` from the repository root after building. Make sure `~/.local/bin` is on your PATH.
 
 The terminal starts `shell.command` if configured, otherwise `$SHELL` or `/bin/sh`. Use `--working-directory DIR` to choose a starting directory. Run `vulkanterm --help` for the other options.
 
