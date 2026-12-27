@@ -1152,7 +1152,7 @@ fn history_suggestions() {
         .unwrap();
         fs::write(
             root.join("local_history"),
-            "printf antigo > older\necho SKIP > rejected\nprintf ação > accepted\n",
+            "git stash list\nprintf antigo > older\necho SKIP > rejected\nprintf ação > accepted\n",
         )
         .unwrap();
         fs::write(
@@ -1229,8 +1229,86 @@ bind '"\eOC":"lt > custom"'"#
         wait_frame(&mut app, &out, "history recent");
         writeln!(input, "@probe:history-clear").unwrap();
         wait_frame(&mut app, &out, "primary ready 5");
+        writeln!(input, "@probe:catalog-history").unwrap();
+        wait_frame(&mut app, &out, "history before catalog");
+        writeln!(input, "@probe:history-clear").unwrap();
+        wait_frame(&mut app, &out, "primary ready 6");
+        writeln!(input, "@probe:catalog-nested").unwrap();
+        wait_frame(&mut app, &out, "catalog preview");
+        writeln!(input, "@probe:history-right").unwrap();
+        wait_frame(&mut app, &out, "catalog accepted");
+        writeln!(input, "@probe:history-clear").unwrap();
+        wait_frame(&mut app, &out, "primary ready 7");
         writeln!(input, "exit").unwrap();
         wait_for("history shell exit", || app.0.try_wait().unwrap().is_some());
         assert!(app.0.wait().unwrap().success());
+    }
+}
+
+#[test]
+#[ignore = "requires Weston, Vulkan, Bash and Zsh"]
+fn shared_history() {
+    for shell in ["zsh", "bash"] {
+        let dir = tempfile::tempdir().unwrap();
+        let history = dir.path().join("shared");
+        fs::write(&history, "").unwrap();
+        let launch = |name: &str| {
+            let root = dir.path().join(name);
+            let out =
+                Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("vt-shared-{shell}-{name}"));
+            fs::create_dir_all(&out).unwrap();
+            fs::create_dir_all(root.join("vulkanterm")).unwrap();
+            let weston = start_weston(&root, &out, "--shell=kiosk");
+            fs::write(
+                root.join("vulkanterm/settings.toml"),
+                format!("[shell]\ncommand='{shell}'\n"),
+            )
+            .unwrap();
+            let share = if shell == "zsh" {
+                "setopt SHARE_HISTORY"
+            } else {
+                "shopt -s histappend\nPROMPT_COMMAND='history -a; history -c; history -r'"
+            };
+            fs::write(
+                root.join(format!(".{shell}rc")),
+                format!(
+                    r#"PS1='vt> '
+HISTFILE="$HOME/../shared"
+HISTSIZE=100
+SAVEHIST=100
+{share}
+printf '\033[?1h'
+"#
+                ),
+            )
+            .unwrap();
+            let mut app = start_app(&root, &out, 0);
+            let input = app.0.stdin.take().unwrap();
+            wait_frame(&mut app, &out, "primary ready 1");
+            (weston, app, input, out)
+        };
+        let (_wa, mut a, mut ia, oa) = launch("a");
+        let (_wb, mut b, mut ib, ob) = launch("b");
+        writeln!(ia, "echo VT_A_FIRST").unwrap();
+        wait_frame(&mut a, &oa, "primary ready 2");
+        writeln!(ib, "echo VT_B_SECOND").unwrap();
+        wait_frame(&mut b, &ob, "primary ready 2");
+        writeln!(ia, ":").unwrap();
+        wait_frame(&mut a, &oa, "primary ready 3");
+        writeln!(ib, "@probe:shared-first").unwrap();
+        writeln!(ia, "@probe:shared-second").unwrap();
+        wait_frame(&mut b, &ob, "shared first");
+        wait_frame(&mut a, &oa, "shared second");
+        for (app, mut input, out, n) in [(&mut a, ia, oa, 4), (&mut b, ib, ob, 3)] {
+            writeln!(input, "@probe:history-clear").unwrap();
+            wait_frame(app, &out, &format!("primary ready {n}"));
+            writeln!(input, "exit").unwrap();
+            wait_for("shared shell exit", || app.0.try_wait().unwrap().is_some());
+            assert!(app.0.wait().unwrap().success());
+        }
+        let text = fs::read_to_string(history).unwrap();
+        for line in ["echo VT_A_FIRST", "echo VT_B_SECOND"] {
+            assert_eq!(text.matches(line).count(), 1, "{shell}: {text}");
+        }
     }
 }

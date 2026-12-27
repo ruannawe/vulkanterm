@@ -44,11 +44,13 @@ VulkanTerm sets `TERM=xterm-256color`. OpenSSH sends this value when it requests
 
 Bash, Zsh, and Fish have built-in session integrations. Nushell uses its native integration. With a compatible prompt, the input dock keeps a single line of input near the bottom of the pane. When Bash or Zsh asks for a continuation line (for example, after an unclosed quote), the command stays on the terminal grid. Selecting across lines preserves newlines and indentation and skips the secondary prompt. The dock returns after execution or Ctrl+C. Turn off **Shell → Input dock** to keep your usual prompt layout.
 
-### History suggestions
+### Command suggestions
 
 In Bash and Zsh, start typing a previous command in the input dock. The most recent matching command appears in dim text after the cursor. Press **→** to insert the suggested ending, then **Enter** to run it. Pressing Enter directly runs only what you typed.
 
-Each pane uses up to 256 recent entries from its own shell. The shell controls which commands it remembers and whether they persist between sessions. VulkanTerm keeps the suggestions in memory and leaves your startup files alone. Suggestions require bracketed paste, the default right-arrow bindings and enough space for the whole line. Existing providers such as `zsh-autosuggestions` take priority.
+When history has no match, the dock can complete subcommands such as `git st` → `git status` and `docker compose bu` → `docker compose build`. The [built-in list](crates/vt-shell/src/completion/catalog.rs) covers Git, Homebrew, Docker, npm, GitHub CLI, Cargo, kubectl, uv, Terraform and OpenTofu. It runs locally without invoking those tools. The rankings and command names come from [MetalTerm](https://github.com/pioner92/metalterm/blob/6a4306a33ab287d359da516ded21c34d30b21791/crates/mt-core/src/completion.rs) under the [MIT license](crates/vt-shell/src/completion/LICENSE).
+
+Each pane uses up to 256 recent entries from its own shell. When the shell imports shared history, suggestions pick up those entries at the next prompt. The shell controls which commands it remembers and whether they persist between sessions. VulkanTerm keeps the suggestions in memory and leaves your startup files alone. Suggestions require bracketed paste, the default right-arrow bindings and enough space for the whole line. Existing providers such as `zsh-autosuggestions` take priority.
 
 | Shortcut | Action |
 | --- | --- |

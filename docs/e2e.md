@@ -40,6 +40,14 @@ Execute `nix-shell --run 'cargo test --locked --release -p vulkanterm --features
 
 A cada prompt, o shell envia a saída de `fc -lr -256` a um descritor de memória por sessão via `/proc`. A busca por prefixo ocorre em memória. Se o acesso ao descritor falhar ou a captura superar 256 KiB, o terminal segue sem sugestões próprias. A integração não altera as opções de persistência do shell.
 
+O cenário também verifica que `git st` prioriza `git stash list` quando o comando existe no histórico. Sem correspondência para `docker compose bu`, a seta direita insere o restante de `build`. O teste cancela a linha antes de executá-la. Testes unitários cobrem as dez ferramentas, subcomandos completos, prefixos ambíguos e operações que exigem quatro letras, como `terraform dest`.
+
+## Histórico compartilhado
+
+Execute `nix-shell --run 'cargo test --locked --release -p vulkanterm --features e2e --test e2e -- shared_history --ignored --nocapture'`. O cenário inicia duas instâncias do VulkanTerm com diretórios pessoais separados e um arquivo de histórico temporário comum. O Zsh usa `SHARE_HISTORY`. No Bash, a configuração de teste grava e importa o histórico pelo `PROMPT_COMMAND`. O VulkanTerm respeita a decisão de cada shell sobre quando compartilhar comandos.
+
+As duas sessões precisam sugerir o comando recebido da outra após atualizar o prompt. Ao fechar as sessões, o teste confirma que cada comando aparece exatamente uma vez no arquivo.
+
 ## Comandos multilinha
 
 Execute `nix-shell --run 'cargo test --locked --release -p vulkanterm --features e2e --test e2e -- multiline_input --ignored --nocapture'`. O cenário abre sessões Bash e Zsh com arquivos de inicialização temporários no Weston. As aspas abertas provocam o prompt secundário. O teste corrige a segunda linha com Backspace, confere que a grade mantém o cursor e seleciona as duas linhas com o mouse. O `wl-paste` lê a área de transferência do compositor isolado. O texto deve preservar a quebra e dois espaços de recuo, sem incluir o prompt secundário. O teste compara o conteúdo gravado por `printf` e verifica a volta da entrada fixa após execução e após Ctrl+C.

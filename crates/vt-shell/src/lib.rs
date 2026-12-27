@@ -1,5 +1,6 @@
 //! PTY session, VT screen and shell integration.
 mod colors;
+mod completion;
 mod history;
 mod integration;
 pub mod kitty;

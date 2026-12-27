@@ -11,14 +11,22 @@ __vt_prompt() {
     local rc=$?
     if [[ -n ${__vt_ready-} ]]; then printf '\033]133;D;%d\007' "$rc"; fi
     __vt_ready=1
+    return "$rc"
+}
+# User hooks may import shared history and change the working directory.
+__vt_after_prompt() {
+    local rc=$?
     if [[ -n $__vt_snapshot ]]; then
-        { if [[ -o history ]]; then builtin fc -lr -256; fi; } 2>/dev/null >| "$__vt_snapshot" || :
+        {
+            builtin printf 'VT1\n'
+            if [[ -o history ]]; then builtin fc -lr -256; fi
+        } 2>/dev/null >| "$__vt_snapshot" || :
     fi
     if [[ $PWD != *[[:cntrl:]]* ]]; then printf '\033]7;file://%s\007' "$PWD"; fi
     printf '\033]133;A\007'
     return "$rc"
 }
-PROMPT_COMMAND=(__vt_prompt "${PROMPT_COMMAND[@]}")
+PROMPT_COMMAND=(__vt_prompt "${PROMPT_COMMAND[@]}" __vt_after_prompt)
 PS0=$'\033]133;C\007'"${PS0-}"
 PS1="${PS1-}"'\[\e]133;B\a\]'
 PS2+='\[\e]133;B;k=s\a\]'

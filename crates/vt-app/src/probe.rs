@@ -65,6 +65,10 @@ impl Probe {
     ) {
         if let Some(suffix) = suggestion {
             match suffix {
+                "ash list" => eprintln!("history before catalog"),
+                "ild" => eprintln!("catalog preview"),
+                "FIRST" => eprintln!("shared first"),
+                "SECOND" => eprintln!("shared second"),
                 "ção > accepted" => eprintln!("history seed"),
                 " > rejected" => eprintln!("history reject"),
                 " > recent" => eprintln!("history recent"),
@@ -114,6 +118,9 @@ impl Probe {
                 let (r, c) = screen.cursor_position();
                 let start = screen.input_start(r).unwrap();
                 let typed = screen.contents_between(r, start, r, c);
+                if typed == "docker compose build" {
+                    eprintln!("catalog accepted");
+                }
                 if typed == "printf a" {
                     eprintln!("history prefix");
                     if screen
@@ -254,6 +261,10 @@ impl crate::AppState {
             utf8: None,
         };
         match command {
+            "catalog-history" => self.send_input(b"git st"),
+            "catalog-nested" => self.send_input(b"docker compose bu"),
+            "shared-first" => self.send_input(b"echo VT_A_"),
+            "shared-second" => self.send_input(b"echo VT_B_"),
             "history-start" => self.send_input(b"printf a"),
             "history-reject" => self.send_input(b"echo SKIP"),
             "history-recent" => self.send_input(b"printf live"),

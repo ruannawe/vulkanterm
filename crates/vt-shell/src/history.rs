@@ -12,7 +12,9 @@ const LIMIT: usize = 256 * 1024;
 
 pub(super) struct History {
     file: File,
-    recent: Vec<String>,
+    // None means the shell owns Right (e.g. an autosuggestion plugin),
+    // distinct from a cooperating shell with no history yet.
+    recent: Option<Vec<String>>,
 }
 
 impl History {
@@ -29,13 +31,10 @@ impl History {
             "VT_HISTORY_SNAPSHOT",
             format!("/proc/{}/fd/{}", std::process::id(), file.as_raw_fd()),
         );
-        Some(Self {
-            file,
-            recent: Vec::new(),
-        })
+        Some(Self { file, recent: None })
     }
     pub fn refresh(&mut self) {
-        self.recent.clear();
+        self.recent = None;
         let Ok(meta) = self.file.metadata() else {
             return;
         };
@@ -45,7 +44,7 @@ impl History {
         let mut bytes = vec![0; meta.len() as usize];
         if self.file.read_exact_at(&mut bytes, 0).is_ok() {
             if let Ok(text) = std::str::from_utf8(&bytes) {
-                self.recent = parse(text);
+                self.recent = text.strip_prefix("VT1\n").map(parse);
             }
         }
     }
@@ -54,8 +53,10 @@ impl History {
             return None;
         }
         self.recent
+            .as_ref()?
             .iter()
             .find_map(|line| line.strip_prefix(prefix).filter(|s| !s.is_empty()))
+            .or_else(|| crate::completion::suffix(prefix))
     }
 }
 
@@ -87,14 +88,38 @@ fn entry(line: &str) -> Option<&str> {
         return None;
     }
     let rest = &line[n..];
-    rest.strip_prefix("\t ").or_else(|| rest.strip_prefix("  "))
+    // Zsh marks commands imported from a concurrent session with '*'.
+    rest.strip_prefix("\t ")
+        .or_else(|| rest.strip_prefix("  "))
+        .or_else(|| rest.strip_prefix("* "))
 }
 
 #[test]
 fn history_filters_private_multiline_and_control_characters() {
     assert_eq!(
-        parse("   6  echo ç\n5\t  hidden\n4\t echo first\nsecond\n3\t echo \x1b[0m\n2\t echo ok\n"),
-        ["echo ç", "echo ok"]
+        parse("   6  echo ç\n5\t  hidden\n4\t echo first\nsecond\n3\t echo \x1b[0m\n   2* echo shared\n1\t echo ok\n"),
+        ["echo ç", "echo shared","echo ok"]
     );
     assert_eq!(parse(&"1\t echo hi\n".repeat(300)).len(), 256);
+}
+
+#[test]
+fn catalog_requires_shell_opt_in_and_yields_to_history() {
+    let file = tempfile::tempfile().unwrap();
+    let mut history = History { file, recent: None };
+    history.refresh();
+    assert_eq!(history.suffix("git st"), None);
+    history.file.write_all_at(b"VT1\n", 0).unwrap();
+    history.refresh();
+    assert_eq!(history.suffix("git st"), Some("atus"));
+    assert_eq!(history.suffix(" git st"), None);
+    history
+        .file
+        .write_all_at(b"   7* git stash list\n", 4)
+        .unwrap();
+    history.refresh();
+    assert_eq!(history.suffix("git st"), Some("ash list"));
+    history.file.set_len(0).unwrap();
+    history.refresh();
+    assert_eq!(history.suffix("git st"), None);
 }
