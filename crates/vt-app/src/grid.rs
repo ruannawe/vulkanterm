@@ -224,18 +224,24 @@ impl AppState {
         let e = self.physical_extent();
         (e.width as i32, e.height as i32)
     }
+    pub fn font_size(&self) -> f32 {
+        self.typography.font_size + self.font_zoom
+    }
+    pub fn zoom_font(&mut self, step: f32) {
+        self.font_zoom = if step == 0. {
+            0.
+        } else {
+            (self.font_size() + step).clamp(6., 128.) - self.typography.font_size
+        };
+        self.invalidate_grid();
+    }
     pub fn grid(&self) -> Grid {
         let factor = if self.viewport.is_some() {
             self.scale_120 as f32 / crate::FRACTIONAL_SCALE_DENOM as f32
         } else {
             self.integer_scale as f32
         };
-        let size = if self.typography.font_size.is_finite() && self.typography.font_size > 0.0 {
-            self.typography.font_size
-        } else {
-            16.0
-        };
-        let pixels = (size * factor).clamp(6.0, 128.0);
+        let pixels = (self.font_size() * factor).clamp(6.0, 128.0);
         let width = (pixels * 0.61).round() as u16;
         let height = (pixels * self.typography.line_height).ceil() as u16;
         let extent = self.physical_extent();

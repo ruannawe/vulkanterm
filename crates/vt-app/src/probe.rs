@@ -657,7 +657,7 @@ impl crate::AppState {
                 assert_eq!(layout.last().unwrap().1.h, 14);
                 self.mods.ctrl = true;
                 self.mods.shift = true;
-                self.key(key(Keysym::plus));
+                self.key(key(Keysym::G));
                 self.mods = Default::default();
                 assert_eq!(self.ws.layout(self.grid().area()).last().unwrap().1.h, 10);
                 eprintln!("drag restored");

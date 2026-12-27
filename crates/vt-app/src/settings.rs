@@ -121,11 +121,11 @@ impl Settings {
                 );
                 add(
                     "Text size",
-                    format!("{} px", a.typography.font_size),
+                    format!("{} px", a.font_size()),
                     Some((
                         "typography",
                         "font_size",
-                        ((a.typography.font_size as f64 + dir as f64 * 0.5).clamp(6., 128.)).into(),
+                        ((a.font_size() as f64 + dir as f64 * 0.5).clamp(6., 128.)).into(),
                     )),
                 );
                 add(
@@ -274,6 +274,7 @@ impl Settings {
                     ("Split down", "Ctrl+Shift+E"),
                     ("Next pane", "Ctrl+Shift+Tab"),
                     ("Zoom pane", "Ctrl+Shift+Z"),
+                    ("Text size", "Ctrl+Plus / Minus / 0"),
                     ("Find", "Ctrl+Shift+F"),
                     ("Command palette", "Ctrl+Shift+P"),
                     ("Settings", "Ctrl+,"),

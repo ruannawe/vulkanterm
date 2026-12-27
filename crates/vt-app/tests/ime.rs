@@ -225,4 +225,29 @@ timeout --foreground 5 dd bs=1 count=7 of=kitty-restored 2>/dev/null
     assert_eq!(collected("kitty-restored", 5), b"\x1b[?0u");
     keys(&["-M", "ctrl", "-k", "Return", "-k", "a"]);
     assert_eq!(collected("kitty-restored", 7), b"\x1b[?0u\r\x01");
+
+    // Zoom shortcuts change the grid that the shell sees.
+    let columns = |name: &str| -> u16 {
+        sleep(Duration::from_millis(200));
+        keys(&[&format!("stty size > {name}"), "-k", "Return"]);
+        let size = wait(|| {
+            fs::read_to_string(root.join(name))
+                .ok()
+                .filter(|v| v.ends_with('\n'))
+        });
+        size.split_whitespace().nth(1).unwrap().parse().unwrap()
+    };
+    let original = columns("zoom-original");
+    for key in ["plus", "equal"] {
+        keys(&["-M", "ctrl", "-M", "shift", "-k", key]);
+        keys(&["-M", "ctrl", "-k", key]);
+    }
+    let larger = columns("zoom-larger");
+    assert!(larger < original, "{larger} < {original}");
+    keys(&["-M", "ctrl", "-k", "minus"]);
+    keys(&["-M", "ctrl", "-M", "shift", "-k", "underscore"]);
+    let smaller = columns("zoom-smaller");
+    assert!(larger < smaller && smaller < original);
+    keys(&["-M", "ctrl", "-k", "0"]);
+    assert_eq!(columns("zoom-reset"), original);
 }

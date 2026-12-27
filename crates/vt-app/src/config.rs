@@ -389,6 +389,9 @@ pub fn watch(app: &super::AppState) -> Result<(), Box<dyn std::error::Error>> {
                             state.saved_theme = c.theme();
                             state.motion = c.motion;
                             state.material = c.appearance.material;
+                            if c.typography.font_size != state.typography.font_size {
+                                state.font_zoom = 0.;
+                            }
                             state.typography = c.typography;
                             state.picker = None;
                             state.apply_colors();

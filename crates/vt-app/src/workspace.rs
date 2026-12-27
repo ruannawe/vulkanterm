@@ -163,6 +163,9 @@ pub struct Workspace {
     drag: Option<(Tree, (u16, u16))>,
 }
 impl Workspace {
+    pub fn equalize(&mut self) {
+        self.tabs[self.index].root.equalize()
+    }
     pub fn new(always: bool) -> Self {
         Self {
             tabs: vec![Tab::new(0)],
@@ -664,7 +667,7 @@ impl AppState {
             Keysym::T | Keysym::t => self.open_pane(None),
             Keysym::D | Keysym::d => self.open_pane(Some(true)),
             Keysym::E | Keysym::e => self.open_pane(Some(false)),
-            Keysym::equal | Keysym::plus => self.ws.tabs[i].root.equalize(),
+            Keysym::G | Keysym::g => self.ws.equalize(),
             Keysym::B | Keysym::b => self.ws.local = !self.ws.local,
             Keysym::R | Keysym::r => self.ws.rename = Some(String::new()),
             Keysym::Z | Keysym::z => self.ws.tabs[i].zoom = !self.ws.tabs[i].zoom,

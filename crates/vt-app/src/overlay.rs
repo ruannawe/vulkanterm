@@ -7,8 +7,8 @@ const ACTIONS: &[&str] = &[
     "Find   Ctrl+Shift+F",
     "Scroll to top   Shift+Home",
     "Scroll to bottom   Shift+End",
-    "Increase font size",
-    "Decrease font size",
+    "Increase font size   Ctrl++",
+    "Decrease font size   Ctrl+-",
     "Themes",
     "New tab   Ctrl+Shift+T",
     "Split right   Ctrl+Shift+D",
@@ -20,6 +20,8 @@ const ACTIONS: &[&str] = &[
     "Select all   Ctrl+Shift+A",
     "Scroll to selection   Ctrl+Shift+J",
     "Clear buffer   Ctrl+Shift+K",
+    "Reset font size   Ctrl+0",
+    "Equalize splits   Ctrl+Shift+G",
 ];
 
 #[derive(Default)]
@@ -187,10 +189,8 @@ impl AppState {
                     Some(0) => self.show_overlay(FindInScrollback),
                     Some(1) => self.scroll_history(isize::MAX),
                     Some(2) => self.scroll_history(isize::MIN),
-                    Some(3) => {
-                        self.typography.font_size = (self.typography.font_size + 1.).min(128.)
-                    }
-                    Some(4) => self.typography.font_size = (self.typography.font_size - 1.).max(6.),
+                    Some(3) => self.zoom_font(1.),
+                    Some(4) => self.zoom_font(-1.),
                     Some(5) => {
                         self.picker = Some(crate::themes::Picker {
                             index: self.saved_theme.unwrap_or(21),
@@ -208,6 +208,8 @@ impl AppState {
                     Some(13) => self.select_all(),
                     Some(14) => self.scroll_to_selection(),
                     Some(15) => self.clear_buffer(),
+                    Some(16) => self.zoom_font(0.),
+                    Some(17) => self.ws.equalize(),
                     _ => {}
                 }
                 self.invalidate_grid();

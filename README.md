@@ -139,7 +139,8 @@ VulkanTerm sets `TERM=xterm-256color`. OpenSSH sends this value when it requests
 | Ctrl+Shift+D / E | Split right or down. The palette also offers left and up |
 | Ctrl+Shift+Tab / Z | Cycle through panes or toggle pane zoom |
 | Ctrl+Alt+Arrow keys | Focus a neighboring pane |
-| Ctrl+Shift+= | Equalize splits. Drag a divider to resize and press Esc to cancel |
+| Ctrl++ / Ctrl+- / Ctrl+0 | Increase, decrease or reset the text size of the window. Shift is optional for + and -. To keep a size, set **Text size** in Settings |
+| Ctrl+Shift+G | Equalize splits. Drag a divider to resize and press Esc to cancel |
 | Ctrl+Shift+W | Close the focused pane. If prompted, press Enter to confirm or Esc to cancel |
 
 The tab bar appears when you open a second tab. Window controls follow the decoration mode negotiated with the Wayland compositor.

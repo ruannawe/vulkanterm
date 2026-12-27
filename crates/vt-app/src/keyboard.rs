@@ -103,6 +103,22 @@ fn physical_key(raw: u32) -> Option<char> {
     row.chars().nth((raw - start) as usize)
 }
 
+// Size change requested by a zoom shortcut. Zero restores the configured size.
+// US layouts type Ctrl++ as Ctrl+Shift+=, so Shift is optional. Plain Ctrl+_
+// stays with the program because AZERTY has an unshifted underscore.
+fn font_step(key: Keysym, mods: Modifiers) -> Option<f32> {
+    if !mods.ctrl || mods.alt || mods.logo {
+        return None;
+    }
+    match key {
+        Keysym::plus | Keysym::equal | Keysym::KP_Add => Some(1.),
+        Keysym::minus | Keysym::KP_Subtract => Some(-1.),
+        Keysym::underscore if mods.shift => Some(-1.),
+        Keysym::_0 | Keysym::KP_0 => Some(0.),
+        _ => None,
+    }
+}
+
 fn kitty_key(event: &KeyEvent, mods: Modifiers, flags: u8, layout: &KeyLayout) -> Option<Vec<u8>> {
     use std::fmt::Write;
     if flags == 0 {
@@ -254,6 +270,9 @@ impl AppState {
         event.keysym = self.key_layout.shortcut(&event, self.mods);
         if self.context.is_some() {
             return self.menu_key(event.keysym);
+        }
+        if let Some(step) = font_step(event.keysym, self.mods) {
+            return self.zoom_font(step);
         }
         if self.settings_key(event.keysym)
             || self.theme_key(event.keysym)
@@ -415,7 +434,8 @@ impl SeatHandler for AppState {
                 Box::new(|state, _, event| {
                     let shortcut = state.mods.ctrl
                         && (state.mods.shift
-                            || matches!(event.keysym, Keysym::Page_Up | Keysym::Page_Down));
+                            || matches!(event.keysym, Keysym::Page_Up | Keysym::Page_Down))
+                        && font_step(event.keysym, state.mods).is_none();
                     if !state.ws.confirm && !shortcut {
                         state.key(event)
                     }
@@ -590,6 +610,33 @@ mod tests {
             ('8', 127),
         ] {
             assert_eq!(encode(Keysym::from_char(ch), None, mods, false), [byte]);
+        }
+    }
+
+    #[test]
+    fn zoom_shortcuts_accept_shift_and_keypad() {
+        let ctrl = Modifiers {
+            ctrl: true,
+            ..Default::default()
+        };
+        let shift = Modifiers {
+            shift: true,
+            ..ctrl
+        };
+        for (key, mods, step) in [
+            (Keysym::equal, ctrl, Some(1.)),
+            (Keysym::plus, ctrl, Some(1.)),
+            (Keysym::plus, shift, Some(1.)),
+            (Keysym::KP_Add, ctrl, Some(1.)),
+            (Keysym::minus, ctrl, Some(-1.)),
+            (Keysym::underscore, shift, Some(-1.)),
+            (Keysym::underscore, ctrl, None),
+            (Keysym::KP_Subtract, ctrl, Some(-1.)),
+            (Keysym::_0, ctrl, Some(0.)),
+            (Keysym::plus, Modifiers::default(), None),
+            (Keysym::plus, Modifiers { alt: true, ..ctrl }, None),
+        ] {
+            assert_eq!(font_step(key, mods), step, "{key:?} {mods:?}");
         }
     }
 
