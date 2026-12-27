@@ -1,6 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
 <title>VulkanTerm</title>
-<rect width="512" height="512" rx="104" fill="#151518"/>
-<path fill="#ffb46e" d="M67 133H146L221 296L296 133H375L253 385H188Z"/>
-<path fill="#eee6d9" d="M308 329H450V385H281Z"/>
+<defs>
+<linearGradient id="bg" gradientUnits="userSpaceOnUse" x1="24" y1="24" x2="488" y2="488"><stop offset="0" stop-color="#201d23"/><stop offset="1" stop-color="#0b0a0d"/></linearGradient>
+<linearGradient id="fg" gradientUnits="userSpaceOnUse" x1="180" y1="160" x2="340" y2="350"><stop offset="0" stop-color="#ff9a86"/><stop offset="1" stop-color="#e63a2e"/></linearGradient>
+</defs>
+<rect x="25" y="25" width="462" height="462" rx="108" fill="url(#bg)" stroke="#2f2c33" stroke-width="2"/>
+<path fill="none" stroke="url(#fg)" stroke-width="36" stroke-linecap="round" stroke-linejoin="round" d="M197 172L315 256L197 340"/>
 </svg>

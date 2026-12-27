@@ -6,7 +6,7 @@ O escopo é reproduzir o [Metalterm 0.2.1 na revisão 6a4306a](https://github.co
 
 | Área | Próximo resultado verificável |
 |---|---|
-| Instalação | [Distribuição](packaging.md) — publicar pacotes versionados e validar atualização e remoção antes de habilitar repositórios. |
+| Instalação | [Distribuição](packaging.md) — validar a atualização da v0.1.0 e preparar a receita do AUR. |
 | Terminal | Conferir candidatos com IBus ou Fcitx5 e validar a cópia entre blocos. |
 | Sessão | Completar o piscar do cursor e comparar os novos efeitos de Motion com gravações de cada modo. A [comparação com os vídeos](referencia-visual.md) já cobre a exclusão, o recuo do cursor e as alturas das faixas. |
 | Abas e painéis | Completar menus e lista de abas, mover uma aba entre janelas mantendo a sessão e restaurar layouts com shells novos. |

@@ -8,12 +8,14 @@ A native Wayland terminal for Linux, written in Rust and rendered with Vulkan.
 
 VulkanTerm needs a **Wayland** desktop, a working Vulkan driver and a monospace font. X11 alone is unsupported.
 
-For x86-64 test builds, sign in to GitHub, open the [Linux packages workflow](https://github.com/ruannawe/vulkanterm/actions/workflows/packages.yml), select the latest successful run on **main** and download **vulkanterm-linux-x86_64** under **Artifacts**. Extract the ZIP into an empty directory and open a terminal there. Check the files with `sha256sum -c SHA256SUMS`, then run the command for your distribution.
+Download the [latest release](https://github.com/ruannawe/vulkanterm/releases/latest) for Linux x86-64. Save the package for your distribution in an empty folder, open a terminal there and run the corresponding command.
 
-| Distribution | Install the downloaded package |
-|---|---|
-| Ubuntu 22.04 (Debian untested) | `sudo apt install ./vulkanterm_*.deb` |
-| Arch Linux | `sudo pacman -U ./vulkanterm-*.pkg.tar.zst` |
+| Distribution | Download v0.1.0 | Install |
+|---|---|---|
+| Ubuntu 22.04 | [Debian package](https://github.com/ruannawe/vulkanterm/releases/download/v0.1.0/vulkanterm_0.1.0-2_amd64.deb) | `sudo apt install ./vulkanterm_0.1.0-2_amd64.deb` |
+| Arch Linux | [Arch package](https://github.com/ruannawe/vulkanterm/releases/download/v0.1.0/vulkanterm-0.1.0-2-x86_64.pkg.tar.zst) | `sudo pacman -U ./vulkanterm-0.1.0-2-x86_64.pkg.tar.zst` |
+
+To verify the download before installing, save [SHA256SUMS](https://github.com/ruannawe/vulkanterm/releases/download/v0.1.0/SHA256SUMS) in the same folder and run `sha256sum --ignore-missing -c SHA256SUMS`. Debian has not been tested yet.
 
 Open **VulkanTerm** from the application menu or run `vulkanterm`. To update, install a newer build the same way. These packages do not add a software repository. See the [distribution plan](docs/packaging.md) for tested environments and planned update channels.
 
@@ -182,4 +184,4 @@ Thank you to [Alex Shumihin and Metalterm](https://github.com/pioner92/metalterm
 
 ## License
 
-The workspace is licensed under MIT or Apache-2.0, at your option. See also the [Metalterm](crates/vt-app/METALTERM-LICENSE) and [vt100](vendor/vt100/LICENSE) license notices.
+The workspace is licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option. See also the [Metalterm](crates/vt-app/METALTERM-LICENSE) and [vt100](vendor/vt100/LICENSE) license notices.
