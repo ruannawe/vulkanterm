@@ -171,7 +171,7 @@ Programs can query all 256 palette entries with OSC 4 and change the first 16 AN
 
 The [Wayland app](crates/vt-app) coordinates the [Vulkan renderer](crates/vt-gpu), [glyph atlas](crates/vt-atlas), [PTY and terminal grid](crates/vt-shell), and [UI state](crates/vt-ui). Set `RUST_LOG=debug` for diagnostic logs.
 
-The [test guide](docs/e2e.md), [design notes](docs/design-ux.md), [settings comparison](docs/metalterm-config.md), and [Vulkan backend notes](docs/vulkan-backend.md) are in Portuguese.
+The [test guide](docs/e2e.md), [comparison with kitty](docs/benchmark.md), [design notes](docs/design-ux.md), [settings comparison](docs/metalterm-config.md), and [Vulkan backend notes](docs/vulkan-backend.md) are in Portuguese.
 
 ## Why I built it
 
