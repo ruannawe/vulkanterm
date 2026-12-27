@@ -7,26 +7,57 @@ unset __vt_dir __vt_original
 [[ -r ${ZDOTDIR-$HOME}/.zshrc ]] && source "${ZDOTDIR-$HOME}/.zshrc"
 typeset -g __vt_snapshot=${VT_HISTORY_SNAPSHOT-}
 unset VT_HISTORY_SNAPSHOT
-if (( $+functions[_zsh_autosuggest_start] )) ||
-   [[ $(bindkey '^[[C') != *' forward-char' || $(bindkey '^[OC') != *' forward-char' ]]; then
-    __vt_snapshot=
-fi
-autoload -Uz add-zsh-hook
-__vt_preexec() { printf '\033]133;C\007'; }
-__vt_precmd() {
+typeset -g __vt_check_keys=1
+
+# A framework can replace the hook arrays or append a theme on every reload.
+# Keep all user hooks in their original order, with status first and input last.
+__vt_hooks() {
+    emulate -L zsh
+    if [[ ${precmd_functions[1]-} != __vt_status || ${precmd_functions[-1]-} != __vt_prompt ]]; then
+        precmd_functions=(__vt_status ${${precmd_functions:#__vt_status}:#__vt_prompt} __vt_prompt)
+    fi
+    if [[ ${preexec_functions[1]-} != __vt_preexec ]]; then
+        preexec_functions=(__vt_preexec ${preexec_functions:#__vt_preexec})
+    fi
+    return 0
+}
+__vt_preexec() {
+    # Recheck ZLE arrow ownership only at startup and on reconfiguration.
+    case $1 in
+        'source '*|'. '*|'bindkey '*) typeset -g __vt_check_keys=1 ;;
+    esac
+    printf '\033]133;C\007'
+}
+__vt_status() {
     local rc=$?
     if [[ -n ${__vt_ready-} ]]; then printf '\033]133;D;%d\007' "$rc"; fi
     typeset -g __vt_ready=1
+    __vt_hooks
+}
+__vt_prompt() {
+    emulate -L zsh
     if [[ -n $__vt_snapshot ]]; then
+        if (( __vt_check_keys )); then
+            typeset -g __vt_check_keys=0 __vt_default_right=0
+            if [[ $(bindkey '^[[C') == *' forward-char' && $(bindkey '^[OC') == *' forward-char' ]]; then
+                typeset -g __vt_default_right=1
+            fi
+        fi
         {
-            builtin printf 'VT1\n'
-            builtin fc -lr -256
+            if (( __vt_default_right && ! $+functions[_zsh_autosuggest_start] )); then
+                builtin printf 'VT1\n'
+                builtin fc -lr -256
+            fi
         } 2>/dev/null >| "$__vt_snapshot" || :
     fi
     if [[ $PWD != *[[:cntrl:]]* ]]; then printf '\033]7;file://%s\007' "$PWD"; fi
+    local primary=$'%{\033]133;B\007%}' secondary=$'%{\033]133;B;k=s\007%}'
+    [[ $PROMPT == *"$primary"* ]] || PROMPT+=$primary
+    [[ $PROMPT2 == *"$secondary"* ]] || PROMPT2+=$secondary
     printf '\033]133;A\007'
 }
-add-zsh-hook preexec __vt_preexec
-add-zsh-hook precmd __vt_precmd
-PROMPT+="%{"$'\033]133;B\007'"%}"
-PROMPT2+="%{"$'\033]133;B;k=s\007'"%}"
+__vt_hooks
+# Zsh runs precmd before taking its snapshot of precmd_functions.
+if (( ! $+functions[precmd] )); then
+    precmd() { __vt_hooks; }
+fi

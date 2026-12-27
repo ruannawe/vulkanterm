@@ -1312,3 +1312,76 @@ printf '\033[?1h'
         }
     }
 }
+
+#[test]
+#[ignore = "requires Weston, Vulkan, Zsh and zsh-syntax-highlighting"]
+fn zsh_reload() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("vt-zsh-reload");
+    fs::create_dir_all(&out).unwrap();
+    let _weston = start_weston(root, &out, "--shell=kiosk");
+    fs::create_dir(root.join("vulkanterm")).unwrap();
+    fs::write(
+        root.join("vulkanterm/settings.toml"),
+        "[shell]\ncommand='zsh'\n",
+    )
+    .unwrap();
+    fs::write(root.join("commands"), "printf ação > accepted\n").unwrap();
+    let rc = r#"HISTFILE="$HOME/commands"
+HISTSIZE=100
+SAVEHIST=100
+PS1='initial> '
+PS2='more> '
+printf '\033[?1h'
+source "$VT_TEST_ZSH_HIGHLIGHT"
+ZSH_HIGHLIGHT_STYLES[builtin]='fg=green'
+"#;
+    fs::write(root.join(".zshrc"), rc).unwrap();
+    let mut app = start_app(root, &out, 0);
+    let mut input = app.0.stdin.take().unwrap();
+    wait_frame(&mut app, &out, "primary ready 1");
+    // A theme installed during reload replaces both prompt hook lists.
+    let updated = format!(
+        r#"{rc}
+change_prompt() {{ PROMPT='reload> '; }}
+precmd_functions=(change_prompt)
+preexec_functions=()
+"#
+    );
+    fs::write(root.join(".zshrc"), &updated).unwrap();
+    for n in 2..=4 {
+        writeln!(input, "source ~/.zshrc && false").unwrap();
+        wait_frame(&mut app, &out, &format!("primary ready {n}"));
+    }
+    writeln!(input, "@probe:history-start").unwrap();
+    wait_frame(&mut app, &out, "highlighted 4");
+    wait_frame(&mut app, &out, "history seed");
+    writeln!(input, "@probe:reload-check").unwrap();
+    wait_frame(&mut app, &out, "reload dock verified");
+    writeln!(input, "@probe:history-right").unwrap();
+    wait_frame(&mut app, &out, "history accepted");
+    writeln!(input, "@probe:history-enter").unwrap();
+    wait_frame(&mut app, &out, "primary ready 5");
+    assert_eq!(fs::read_to_string(root.join("accepted")).unwrap(), "ação");
+    writeln!(input, "echo 'continued").unwrap();
+    wait_frame(&mut app, &out, "secondary 5 []");
+    writeln!(input, "@probe:multi-cancel").unwrap();
+    wait_frame(&mut app, &out, "primary ready 6");
+    // Installing a macro after startup must release the arrow to ZLE.
+    let updated =
+        format!("{updated}bindkey -s '^[[C' 'lt > custom'\nbindkey -s '^[OC' 'lt > custom'\n");
+    fs::write(root.join(".zshrc"), &updated).unwrap();
+    writeln!(input, ". ~/.zshrc").unwrap();
+    wait_frame(&mut app, &out, "primary ready 7");
+    writeln!(input, "@probe:history-start").unwrap();
+    wait_frame(&mut app, &out, "highlighted 7");
+    writeln!(input, "@probe:history-external").unwrap();
+    wait_frame(&mut app, &out, "custom right");
+    writeln!(input, "@probe:history-clear").unwrap();
+    wait_frame(&mut app, &out, "primary ready 8");
+    writeln!(input, "exit").unwrap();
+    wait_for("zsh reload exit", || app.0.try_wait().unwrap().is_some());
+    assert!(app.0.wait().unwrap().success());
+    assert_eq!(fs::read_to_string(root.join(".zshrc")).unwrap(), updated);
+}

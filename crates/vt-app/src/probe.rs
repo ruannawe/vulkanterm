@@ -118,6 +118,13 @@ impl Probe {
                 let (r, c) = screen.cursor_position();
                 let start = screen.input_start(r).unwrap();
                 let typed = screen.contents_between(r, start, r, c);
+                if typed == "printf a"
+                    && screen
+                        .cell(r, start)
+                        .is_some_and(|v| v.fgcolor() == vt_shell::Color::Idx(2))
+                {
+                    eprintln!("highlighted {}", status.prompts);
+                }
                 if typed == "docker compose build" {
                     eprintln!("catalog accepted");
                 }
@@ -265,6 +272,25 @@ impl crate::AppState {
             "catalog-nested" => self.send_input(b"docker compose bu"),
             "shared-first" => self.send_input(b"echo VT_A_"),
             "shared-second" => self.send_input(b"echo VT_B_"),
+            "reload-check" => {
+                let grid = self.grid();
+                let session = self.active.session.as_ref().unwrap();
+                let screen = session.screen();
+                let view = grid.view(
+                    self.ws.layout(grid.area())[0].1,
+                    session,
+                    self.window_pixels(),
+                );
+                let (r, c) = screen.cursor_position();
+                assert_eq!(view.dock, Some(r));
+                assert_eq!(screen.contents_between(r, 0, r, c), "reload> printf a");
+                assert_eq!(session.status().completed, 3);
+                assert_eq!(
+                    session.status().command.split_whitespace().nth(1),
+                    Some("1")
+                );
+                eprintln!("reload dock verified");
+            }
             "history-start" => self.send_input(b"printf a"),
             "history-reject" => self.send_input(b"echo SKIP"),
             "history-recent" => self.send_input(b"printf live"),

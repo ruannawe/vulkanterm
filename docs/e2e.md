@@ -42,6 +42,14 @@ A cada prompt, o shell envia a saída de `fc -lr -256` a um descritor de memóri
 
 O cenário também verifica que `git st` prioriza `git stash list` quando o comando existe no histórico. Sem correspondência para `docker compose bu`, a seta direita insere o restante de `build`. O teste cancela a linha antes de executá-la. Testes unitários cobrem as dez ferramentas, subcomandos completos, prefixos ambíguos e operações que exigem quatro letras, como `terraform dest`.
 
+## Recarga do Zsh
+
+Execute `nix-shell --run 'cargo test --locked --release -p vulkanterm --features e2e --test e2e -- zsh_reload --ignored --nocapture'`. O ambiente Nix fornece o plugin real por `VT_TEST_ZSH_HIGHLIGHT`. O teste usa um diretório pessoal temporário no Weston.
+
+O cenário carrega três vezes um `.zshrc` com `zsh-syntax-highlighting` e um tema que redefine `PROMPT`, `precmd_functions` e `preexec_functions`. Após cada recarga, o shell executa `false`. O teste verifica o código de saída 1 e três comandos concluídos. Ele também confere a cor de `printf` nas células, o texto do tema, a posição do cursor, a entrada fixa, a sugestão do histórico e a execução de um comando com acentos. Em seguida, abre e cancela uma continuação.
+
+Uma quarta recarga com `. ~/.zshrc` define uma macro ZLE para →. O teste confirma que a macro recebe a tecla e que a integração preserva o arquivo. A recuperação imediata das listas depende de o Zsh ainda chamar a função `precmd` da integração. O VulkanTerm preserva uma função `precmd` definida pelo usuário.
+
 ## Histórico compartilhado
 
 Execute `nix-shell --run 'cargo test --locked --release -p vulkanterm --features e2e --test e2e -- shared_history --ignored --nocapture'`. O cenário inicia duas instâncias do VulkanTerm com diretórios pessoais separados e um arquivo de histórico temporário comum. O Zsh usa `SHARE_HISTORY`. No Bash, a configuração de teste grava e importa o histórico pelo `PROMPT_COMMAND`. O VulkanTerm respeita a decisão de cada shell sobre quando compartilhar comandos.

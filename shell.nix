@@ -37,6 +37,7 @@ pkgs.mkShell {
     vulkan-headers
   ]);
 
+  VT_TEST_ZSH_HIGHLIGHT = "${pkgs.zsh-syntax-highlighting}/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh";
   VT_TEST_ZSH_AUTOSUGGESTIONS = "${pkgs.zsh-autosuggestions}/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh";
 
   shellHook = ''
