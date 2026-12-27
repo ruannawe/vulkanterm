@@ -10,12 +10,12 @@ VulkanTerm needs a **Wayland** desktop, a working Vulkan driver and a monospace 
 
 Download the [latest release](https://github.com/ruannawe/vulkanterm/releases/latest) for Linux x86-64. Save the package for your distribution in an empty folder, open a terminal there and run the corresponding command.
 
-| Distribution | Download v0.1.0 | Install |
+| Distribution | Download v0.1.1 | Install |
 |---|---|---|
-| Ubuntu 22.04 | [Debian package](https://github.com/ruannawe/vulkanterm/releases/download/v0.1.0/vulkanterm_0.1.0-2_amd64.deb) | `sudo apt install ./vulkanterm_0.1.0-2_amd64.deb` |
-| Arch Linux | [Arch package](https://github.com/ruannawe/vulkanterm/releases/download/v0.1.0/vulkanterm-0.1.0-2-x86_64.pkg.tar.zst) | `sudo pacman -U ./vulkanterm-0.1.0-2-x86_64.pkg.tar.zst` |
+| Ubuntu 22.04 | [Debian package](https://github.com/ruannawe/vulkanterm/releases/download/v0.1.1/vulkanterm_0.1.1-3_amd64.deb) | `sudo apt install ./vulkanterm_0.1.1-3_amd64.deb` |
+| Arch Linux | [Arch package](https://github.com/ruannawe/vulkanterm/releases/download/v0.1.1/vulkanterm-0.1.1-3-x86_64.pkg.tar.zst) | `sudo pacman -U ./vulkanterm-0.1.1-3-x86_64.pkg.tar.zst` |
 
-To verify the download before installing, save [SHA256SUMS](https://github.com/ruannawe/vulkanterm/releases/download/v0.1.0/SHA256SUMS) in the same folder and run `sha256sum --ignore-missing -c SHA256SUMS`. Debian has not been tested yet.
+To verify the download before installing, save [SHA256SUMS](https://github.com/ruannawe/vulkanterm/releases/download/v0.1.1/SHA256SUMS) in the same folder and run `sha256sum --ignore-missing -c SHA256SUMS`. Debian has not been tested yet.
 
 Open **VulkanTerm** from the application menu or run `vulkanterm`. To update, install a newer build the same way. These packages do not add a software repository. See the [distribution plan](docs/packaging.md) for tested environments and planned update channels.
 

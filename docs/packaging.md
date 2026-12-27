@@ -2,7 +2,7 @@
 
 ## Instalação atual
 
-Os [comandos de instalação](../README.md#install) usam um arquivo local. O [workflow Linux packages](../.github/workflows/packages.yml) compila uma vez para Linux x86-64 no Ubuntu 22.04 e usa esse binário nos dois pacotes. A revisão do pacote acompanha o número da execução. Os dois pacotes e o arquivo `SHA256SUMS` estão disponíveis na [release pública v0.1.0](https://github.com/ruannawe/vulkanterm/releases/tag/v0.1.0) sem login.
+Os [comandos de instalação](../README.md#install) usam um arquivo local. O [workflow Linux packages](../.github/workflows/packages.yml) compila uma vez para Linux x86-64 no Ubuntu 22.04 e usa esse binário nos dois pacotes. A revisão do pacote acompanha o número da execução. Os dois pacotes e o arquivo `SHA256SUMS` estão disponíveis na [release pública v0.1.1](https://github.com/ruannawe/vulkanterm/releases/tag/v0.1.1) sem login.
 
 | Pacote | Validação automatizada | Remoção |
 |---|---|---|
@@ -16,7 +16,7 @@ Os pacotes instalam o executável, o lançador, o ícone e os avisos de licença
 ## Publicar uma nova versão
 
 1. Atualizar a versão do workspace e o lockfile, preparar as notas em `docs/releases/vX.Y.Z.md` e enviar as alterações à branch `main`.
-2. Esperar o workflow de pacotes passar nesse commit. Antes da próxima versão, testar também a atualização da v0.1.0.
+2. Esperar o workflow de pacotes passar nesse commit. Antes da próxima versão, testar também a atualização a partir da versão publicada. A passagem da v0.1.0 para a v0.1.1 foi validada em contêineres Ubuntu 22.04 e Arch.
 3. Criar e enviar a tag `vX.Y.Z` nesse mesmo commit. O [workflow de publicação](../.github/workflows/release.yml) verifica a versão e os hashes e publica os pacotes já testados.
 4. Conferir os downloads sem autenticação e atualizar os links no README e no [histórico](publications.md).
 
