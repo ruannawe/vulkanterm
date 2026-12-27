@@ -29,26 +29,36 @@ type Point = (i32, i32);
 pub struct Cursor {
     pub focused: bool,
     editing: bool,
+    word: bool,
     last: Option<Point>,
     transition: Option<(Point, Point, Instant)>,
 }
 impl Cursor {
+    #[cfg(feature = "e2e")]
+    pub fn easing_word(&self) -> bool {
+        self.word && self.running()
+    }
     pub fn running(&self) -> bool {
         self.transition.is_some()
     }
     // A key can produce several PTY reads, with compositor callbacks between
     // them. Keep the caret locked to the grid until navigation or submission.
     pub fn input(&mut self, bytes: &[u8]) {
+        self.word = bytes == [23];
+        if self.word {
+            self.transition = None;
+        }
         self.editing = matches!(bytes, [8 | 9 | 21 | 23 | 127] | b"\x1b[3~")
             || bytes.starts_with(b"\x1b[200~")
             || bytes.first().is_some_and(|b| *b >= 32);
     }
     pub fn reset(&mut self) {
+        self.word = false;
         self.editing = false;
         self.transition = None;
         self.last = None;
     }
-    pub fn sample(&mut self, target: Point, motion: &Motion, now: Instant) -> Point {
+    pub fn sample(&mut self, target: Point, dock: bool, motion: &Motion, now: Instant) -> Point {
         if !self.focused
             || motion.reduce_motion == "on"
             || motion.cursor_motion == "off"
@@ -57,12 +67,14 @@ impl Cursor {
             self.reset();
             return target;
         }
-        if self.editing {
+        let prev = self.last.unwrap_or(target);
+        // Only animate a confirmed backwards word deletion in the input dock.
+        self.word &= dock && prev.1 == target.1 && prev.0 >= target.0;
+        if self.editing && !self.word {
             self.transition = None;
             self.last = Some(target);
             return target;
         }
-        let prev = self.last.unwrap_or(target);
         if self.transition.map_or(prev, |(_, to, _)| to) != target {
             self.transition = Some((prev, target, now));
         }
@@ -70,7 +82,23 @@ impl Cursor {
         if let Some((from, to, start)) = self.transition {
             let t = now.duration_since(start).as_secs_f32()
                 / Duration::from_millis(motion.duration).as_secs_f32();
-            if t >= 1. {
+            if self.word {
+                // The recording closes ~43% of the remaining distance per 60 Hz frame.
+                let age = t * 0.24;
+                let dx = ((from.0 - to.0) as f32 * (-34. * age).exp()).round() as i32;
+                if age >= 0.18 || dx == 0 {
+                    self.word = false;
+                    self.transition = None;
+                } else {
+                    pos.0 += dx;
+                    #[cfg(feature = "e2e")]
+                    eprintln!(
+                        "word motion {} {dx} {}",
+                        now.duration_since(start).as_secs_f32(),
+                        from.0 - to.0
+                    );
+                }
+            } else if t >= 1. {
                 self.transition = None;
             } else {
                 let mix = |a: i32, b: i32| b + ((a - b) as f32 * (1. - t).powi(3)).round() as i32;
@@ -92,16 +120,16 @@ fn stops_at_deadline_or_reduced_motion() {
         ..Default::default()
     };
     let t = Instant::now();
-    c.sample((1, 1), &m, t);
-    assert_eq!(c.sample((100, 100), &m, t), (1, 1));
+    c.sample((1, 1), false, &m, t);
+    assert_eq!(c.sample((100, 100), false, &m, t), (1, 1));
     assert!(c.running());
     assert_eq!(
-        c.sample((100, 100), &m, t + Duration::from_millis(240)),
+        c.sample((100, 100), false, &m, t + Duration::from_millis(240)),
         (100, 100)
     );
     assert!(!c.running());
     m.reduce_motion = "on".into();
-    assert_eq!(c.sample((200, 200), &m, t), (200, 200));
+    assert_eq!(c.sample((200, 200), false, &m, t), (200, 200));
     assert!(!c.running());
 }
 
@@ -113,13 +141,13 @@ fn edits_snap_even_during_navigation_and_across_split_echoes() {
     };
     let motion = Motion::default();
     let now = Instant::now();
-    cursor.sample((10, 20), &motion, now);
+    cursor.sample((10, 20), false, &motion, now);
     cursor.input(b"\x1b[C");
-    assert_eq!(cursor.sample((19, 20), &motion, now), (10, 20));
+    assert_eq!(cursor.sample((19, 20), false, &motion, now), (10, 20));
     assert!(cursor.running());
     cursor.input(b"ab");
     for x in [19, 28, 37] {
-        assert_eq!(cursor.sample((x, 20), &motion, now), (x, 20));
+        assert_eq!(cursor.sample((x, 20), false, &motion, now), (x, 20));
         assert!(!cursor.running());
     }
     for (bytes, point) in [
@@ -129,12 +157,38 @@ fn edits_snap_even_during_navigation_and_across_split_echoes() {
         (b"\x17", (10, 20)),
     ] {
         cursor.input(bytes);
-        assert_eq!(cursor.sample(point, &motion, now), point);
+        assert_eq!(cursor.sample(point, false, &motion, now), point);
         assert!(!cursor.running());
     }
     cursor.input(b"\x1b[D");
-    assert_eq!(cursor.sample((1, 20), &motion, now), (10, 20));
+    assert_eq!(cursor.sample((1, 20), false, &motion, now), (10, 20));
     assert!(cursor.running());
+}
+
+#[test]
+fn word_deletion_eases_only_in_dock_and_yields_to_typing() {
+    let mut c = Cursor {
+        focused: true,
+        ..Default::default()
+    };
+    let m = Motion::default();
+    let now = Instant::now();
+    c.sample((88, 0), true, &m, now);
+    c.input(&[23]);
+    for (ms, x) in [(0, 88), (17, 49), (33, 29), (50, 16), (180, 0)] {
+        assert_eq!(
+            c.sample((0, 0), true, &m, now + Duration::from_millis(ms)),
+            (x, 0)
+        );
+    }
+    assert!(!c.running());
+    c.input(b"abc");
+    c.sample((27, 0), true, &m, now);
+    c.input(&[23]);
+    assert_eq!(c.sample((0, 0), true, &m, now), (27, 0));
+    c.input(b"x");
+    assert_eq!(c.sample((9, 0), true, &m, now), (9, 0));
+    assert!(!c.running());
 }
 
 use crate::grid::View;
@@ -151,6 +205,7 @@ struct Burst {
     point: Point,
     at: Instant,
     seed: u32,
+    glyph: Option<(u16, String)>,
 }
 #[derive(Default)]
 pub struct Effects {
@@ -171,6 +226,11 @@ impl Effects {
     // Only a corresponding PTY echo may start an effect. Never retain typed bytes.
     pub fn expect(&mut self, s: &Screen, bytes: &[u8]) {
         self.pending = None;
+        if !matches!(bytes, [127 | 8]) {
+            for burst in &mut self.bursts {
+                burst.glyph = None;
+            }
+        }
         if s.alternate_screen() || s.hide_cursor() || s.scrollback() != 0 {
             return;
         }
@@ -207,10 +267,12 @@ impl Effects {
             *self = Self::default();
             return;
         }
-        if self.prompt.replace(prompts).is_some_and(|n| n != prompts)
-            && view.dock.is_some()
-            && m.feed_lift == "smooth"
-        {
+        let changed = self.prompt.replace(prompts).is_some_and(|n| n != prompts);
+        if changed {
+            self.pending = None;
+            self.bursts.clear();
+        }
+        if changed && view.dock.is_some() && m.feed_lift == "smooth" {
             self.lift = Some(now);
         }
         if let Some(e) = self.pending.take() {
@@ -227,6 +289,8 @@ impl Effects {
                         point,
                         at: now,
                         seed: self.serial,
+                        glyph: (view.dock == Some(r) && current.trim().is_empty())
+                            .then_some((e.col, e.old)),
                     });
                 } else if !e.erase
                     && c > e.col
@@ -267,6 +331,41 @@ impl Effects {
             .find(|(p, _)| *p == point)
             .map_or(0., |(_, at)| 0.28 * ease(*at, 0.16));
         ((lift + rise) * pitch as f32).round() as i32
+    }
+    pub fn ghosts<'a>(
+        &'a self,
+        s: &'a Screen,
+        view: View,
+        scale: f32,
+        duration: u64,
+        now: Instant,
+    ) -> impl Iterator<Item = (Point, &'a str, f32)> {
+        self.bursts.iter().filter_map(move |burst| {
+            let (col, glyph) = burst.glyph.as_ref()?;
+            let row = view.dock?;
+            let (x, y) = burst.point;
+            if view.display(s, row, *col) != (x, y)
+                || !s.cell(row, *col)?.contents().trim().is_empty()
+            {
+                return None;
+            }
+            let age = now.duration_since(burst.at).as_secs_f32() * 240. / duration.max(1) as f32;
+            if age >= 0.70 {
+                return None;
+            }
+            let t = ((age - 0.15) / 0.55).max(0.);
+            let alpha = 1. - t * t * (3. - 2. * t);
+            #[cfg(feature = "e2e")]
+            eprintln!(
+                "erase sample {} {alpha}",
+                now.duration_since(burst.at).as_secs_f32()
+            );
+            Some((
+                (x, y - (6. * scale * age).round() as i32),
+                glyph.as_str(),
+                alpha,
+            ))
+        })
     }
     pub fn draw(
         &self,
@@ -363,6 +462,15 @@ mod editing_tests {
         let now = Instant::now();
         fx.update(p.screen(), view(), 1, &m, now);
         assert_eq!(fx.bursts.len(), 1);
+        let ghost = |ms| {
+            fx.ghosts(p.screen(), view(), 1., 240, now + Duration::from_millis(ms))
+                .next()
+        };
+        assert_eq!(ghost(0).unwrap().1, "c");
+        assert!((0.15..0.20).contains(&ghost(550).unwrap().2));
+        assert!(ghost(710).is_none());
+        fx.expect(p.screen(), b"x");
+        assert!(fx.ghosts(p.screen(), view(), 1., 240, now).next().is_none());
         let mut particles = Vec::new();
         fx.draw(&mut particles, view(), 1., 240, now);
         assert_eq!(particles.len(), 14);

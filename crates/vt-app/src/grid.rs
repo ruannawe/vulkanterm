@@ -275,6 +275,8 @@ impl AppState {
         let now = std::time::Instant::now();
         let scroll = self.scroll_slide.sample(&self.motion, now);
         let mut particles = Vec::new();
+        let mut ghost_view = None;
+        let mut placeholder = false;
 
         let mut cursor = None;
         let mut separators = vec![];
@@ -414,6 +416,7 @@ impl AppState {
                         && (start..area.w)
                             .all(|c| screen.cell(r, c).is_none_or(|cell| !cell.has_contents()))
                     {
+                        placeholder |= focused;
                         ink.push(Cell {
                             text: "Type a command…",
                             x: origin(r, start + 1).0,
@@ -528,6 +531,9 @@ impl AppState {
             }
 
             if focused && self.effects.active {
+                if !placeholder && self.suggestion.is_none() && self.ime.preview.text.is_empty() {
+                    ghost_view = Some((view, background, foreground));
+                }
                 self.effects
                     .draw(&mut particles, view, grid.scale, self.motion.duration, now);
             }
@@ -542,11 +548,24 @@ impl AppState {
                     logical(grid.height.into()).max(1),
                 ]);
                 if !screen.hide_cursor() && screen.scrollback() == 0 {
-                    cursor = Some((point, cursor_color));
+                    cursor = Some((point, cursor_color, view.dock == Some(r)));
                 }
             }
         }
         let screen = self.active.session.as_ref().unwrap().display_screen();
+        if let Some((view, background, foreground)) = ghost_view {
+            for ((x, y), text, alpha) in
+                self.effects
+                    .ghosts(screen, view, grid.scale, self.motion.duration, now)
+            {
+                ink.push(Cell {
+                    x,
+                    y,
+                    text,
+                    tint: Some(crate::chrome::mix(background, foreground, alpha)),
+                });
+            }
+        }
         let mut batch = self
             .engine
             .layout_cells(ink, &self.typography.family, grid.pixels)?;
@@ -592,10 +611,10 @@ impl AppState {
         if cursor.is_none() || self.typography.cursor == "block" {
             self.cursor.reset();
         }
-        if let Some((point, override_color)) = cursor {
-            let (x, y) = self.cursor.sample(point, &self.motion, now);
+        if let Some((point, override_color, dock)) = cursor {
+            let (x, y) = self.cursor.sample(point, dock, &self.motion, now);
             #[cfg(feature = "e2e")]
-            if self.probe.as_ref().is_some_and(|p| p.check_caret) {
+            if self.probe.as_ref().is_some_and(|p| p.check_caret) && !self.cursor.easing_word() {
                 assert_eq!((x, y), point, "caret lagged behind the PTY edit");
                 eprintln!("caret aligned {}", screen.cursor_position().1);
             }

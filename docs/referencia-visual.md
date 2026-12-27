@@ -33,9 +33,15 @@ Validar no Weston com entradas reais do PTY. Comparar geometria por painel, posi
 
 ## Estado no VulkanTerm
 
-O [E2E](e2e.md) de 800 × 480 cobre a geometria de painéis, o Bash integrado, as áreas de pixels afetadas por Backspace e Ctrl+W, a rolagem e a gravação das preferências. O teste opcional de geometria mede as faixas no vídeo original e no E2E. A comparação de movimento continua manual. As trajetórias usam 14 fragmentos por glifo, com sobreposição limitada a 68 exclusões. O caractere apagado desaparece já no primeiro quadro. O cursor acompanha a posição informada pelo PTY sem interpolação ao digitar, colar ou apagar, inclusive com Ctrl+W. As setas mantêm o movimento configurado. O movimento usa o relógio monotônico e os callbacks do compositor.
+O [E2E](e2e.md#comparação-com-os-vídeos-locais) de 800 × 480 cobre a geometria dos painéis, o Bash integrado e os pixels afetados por Backspace e Ctrl+W. Na entrada fixa, a [letra apagada](visual/shatter.png) sobe enquanto perde opacidade entre 14 fragmentos. Há um limite de 68 exclusões simultâneas. O efeito usa o texto que já estava visível na célula e espera o eco do PTY. Uma nova digitação cancela a cópia da letra.
 
-Ainda faltam comparação automatizada quadro a quadro com a referência, entrada fixa multilinha, animação dos dados do rodapé, cursor piscante e validação visual em escala fracionária. As preferências são um painel interno de cinco seções e cobrem parte do inventário de opções do Metalterm.
+O cursor acompanha a célula do PTY ao digitar, colar e apagar individualmente. Ao usar Ctrl+W na entrada fixa, o texto some de uma vez e o cursor desacelera até a [posição final](visual/word.png). O movimento usa o relógio monotônico e os callbacks do compositor. A duração padrão de 240 ms limita essa transição a 180 ms. Reduzir o movimento elimina ambos os efeitos.
+
+No rodapé, o diretório atual tem mais contraste que o caminho anterior. O diretório pessoal aparece como `~`. Quando falta espaço, o corte à esquerda preserva o final do nome e considera caracteres de largura dupla.
+
+### Comparação de movimento em 27/12/2026
+
+A gravação cruzou o limiar de visibilidade da letra em 550 ms. Na primeira execução em Weston, a opacidade calculada pelo renderizador cruzou o limiar equivalente em 562 ms. As nove amostras do cursor ficaram dentro da tolerância de 10% da largura da palavra. Os testes comparam essas medidas e as alturas das faixas. A trajetória de cada partícula, a tipografia e a escala fracionária ainda exigem revisão visual. Faltam o piscar do cursor e as transições dos dados do rodapé.
 
 ### Resultado em 25/12/2026
 

@@ -1,5 +1,5 @@
-//! Geometry comparison for the 3024 × 1964 Metalterm recording and Weston run.
-//! Keep the recording private. Decode only a blank column of each pane.
+//! Compare Weston geometry and editing motion with private Metalterm recordings.
+//! Decode only the required regions in memory.
 #![cfg(all(target_os = "linux", feature = "e2e"))]
 use std::{path::Path, process::Command};
 
@@ -66,4 +66,88 @@ fn compare_pane_geometry() {
         assert!((a[0] - b[0]).abs() <= 0.5);
         assert!((a[1] - b[1]).abs() <= 0.5);
     }
+}
+
+#[test]
+#[ignore = "requires local reference video and VT_TEST_SHELLS=1 E2E artifacts"]
+fn compare_edit_motion() {
+    let dir = std::env::var_os("VT_REFERENCE_DIR").expect("VT_REFERENCE_DIR");
+    let clip = Command::new("ffmpeg")
+        .args(["-loglevel", "error", "-ss", "128.60", "-i"])
+        .arg(Path::new(&dir).join("Screen Recording 2026-12-25 at 14.28.16.mov"))
+        .args([
+            "-t",
+            "2.1",
+            "-vf",
+            "fps=60,crop=200:70:380:1810,format=gray",
+            "-f",
+            "rawvideo",
+            "-",
+        ])
+        .output()
+        .expect("ffmpeg");
+    assert!(
+        clip.status.success(),
+        "{}",
+        String::from_utf8_lossy(&clip.stderr)
+    );
+    let frames: Vec<_> = clip.stdout.chunks_exact(200 * 70).collect();
+    let cursor = |i: usize| {
+        (0..200)
+            .find(|&x| {
+                frames[i]
+                    .chunks_exact(200)
+                    .filter(|row| row[x] > 120)
+                    .count()
+                    >= 28
+            })
+            .expect("visible cursor") as f32
+    };
+    let log = std::fs::read_to_string(
+        Path::new(env!("CARGO_TARGET_TMPDIR")).join("vulkanterm-e2e/frames.log"),
+    )
+    .unwrap();
+    // The erased glyph occupies columns 151..162 after the cursor moves left.
+    let start = (1..20).find(|&i| cursor(i) < cursor(0)).unwrap();
+    let end = (start..60)
+        .find(|&i| {
+            frames[i]
+                .chunks_exact(200)
+                .all(|row| row[151..162].iter().all(|&v| v < 45))
+        })
+        .unwrap();
+    let reference = (end - start) as f32 / 60.;
+    // 45 gray corresponds to about 17% of the glyph's original contrast.
+    let fade = log
+        .lines()
+        .filter_map(|l| l.strip_prefix("erase sample "))
+        .find_map(|l| {
+            let (age, alpha) = l.split_once(' ')?;
+            (alpha.parse::<f32>().unwrap() < 0.17).then(|| age.parse::<f32>().unwrap())
+        })
+        .expect("fading glyph");
+    assert!(
+        (reference - fade).abs() < 0.08,
+        "fade {fade}s vs {reference}s"
+    );
+
+    // Normalize by word width and interpolate between the 60 Hz video samples.
+    let target = cursor(113);
+    let distance = cursor(104) - target;
+    let mut samples = 0;
+    for line in log.lines().filter_map(|l| l.strip_prefix("word motion ")) {
+        let mut fields = line.split_whitespace().map(|s| s.parse::<f32>().unwrap());
+        let frame = 104. + fields.next().unwrap() * 60.;
+        let i = frame.floor() as usize;
+        let x = cursor(i) + (cursor(i + 1) - cursor(i)) * frame.fract();
+        let expected = (x - target) / distance;
+        let actual = fields.next().unwrap() / fields.next().unwrap();
+        assert!(
+            (actual - expected).abs() < 0.10,
+            "frame {frame}: {actual} vs {expected}"
+        );
+        samples += 1;
+    }
+    assert!(samples >= 2);
+    eprintln!("Fade {fade:.3}s vs {reference:.3}s, {samples} cursor samples");
 }

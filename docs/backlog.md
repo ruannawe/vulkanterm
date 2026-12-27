@@ -7,7 +7,7 @@ O escopo é reproduzir o [Metalterm 0.2.1 na revisão 6a4306a](https://github.co
 | Área | Próximo resultado verificável |
 |---|---|
 | Terminal | Conferir candidatos com IBus ou Fcitx5 e validar a cópia entre blocos. |
-| Sessão | Comparar cursor, exclusão e rodapé com os [três vídeos](referencia-visual.md). |
+| Sessão | Completar o piscar do cursor e as transições dos dados do rodapé. A [comparação com os vídeos](referencia-visual.md) já cobre a exclusão, o recuo do cursor e as alturas das faixas. |
 | Abas e painéis | Completar menus e lista de abas, mover uma aba entre janelas mantendo a sessão e restaurar layouts com shells novos. |
 | Preferências | Abrir uma janela própria, restaurar padrões e importar temas. Conferir os [40 campos](metalterm-config.md) e registrar diferenças de plataforma. |
 

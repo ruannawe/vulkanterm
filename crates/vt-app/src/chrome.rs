@@ -29,6 +29,54 @@ fn fit(text: &str, px: i32) -> String {
     }
     out
 }
+fn footer_path(path: &str, cols: usize) -> (String, String) {
+    if cols == 0 {
+        return Default::default();
+    }
+    let path = path.trim_end_matches('/');
+    if path.is_empty() {
+        return (String::new(), "/".into());
+    }
+    let start = path.rfind('/').map_or(0, |i| i + 1);
+    if path.width() <= cols {
+        return (path[..start].into(), path[start..].into());
+    }
+    let prefix = if path.starts_with("~/") && cols > 2 {
+        "~…"
+    } else {
+        "…"
+    };
+    let mut left = cols - prefix.width();
+    let mut cut = path.len();
+    for (i, c) in path.char_indices().rev() {
+        let Some(rest) = left.checked_sub(c.width().unwrap_or(1)) else {
+            break;
+        };
+        left = rest;
+        cut = i;
+    }
+    let split = start.max(cut);
+    (
+        format!("{prefix}{}", &path[cut..split]),
+        path[split..].into(),
+    )
+}
+
+#[test]
+fn footer_keeps_the_directory_and_respects_wide_cells() {
+    for (path, cols, parent, name) in [
+        ("~", 4, "", "~"),
+        ("/", 3, "", "/"),
+        ("~/prj", 5, "~/", "prj"),
+        ("~/projects/界面", 6, "~…", "界面"),
+        ("/var/log", 4, "…", "log"),
+        ("~/abc", 0, "", ""),
+        ("/tmp", 1, "…", ""),
+    ] {
+        assert_eq!(footer_path(path, cols), (parent.into(), name.into()));
+    }
+}
+
 struct Ui<'a> {
     batch: &'a mut TextBatch,
     input: Option<crate::ime::Rect>,
@@ -869,10 +917,14 @@ impl AppState {
             };
             if let Some(home) = std::env::var_os("HOME") {
                 if let Ok(tail) = std::path::Path::new(&path).strip_prefix(home) {
-                    path = std::path::Path::new("~")
-                        .join(tail)
-                        .to_string_lossy()
-                        .into_owned();
+                    path = if tail.as_os_str().is_empty() {
+                        "~".into()
+                    } else {
+                        std::path::Path::new("~")
+                            .join(tail)
+                            .to_string_lossy()
+                            .into_owned()
+                    };
                 }
             }
             let screen = s.display_screen();
@@ -902,17 +954,25 @@ impl AppState {
                 } else {
                     budget / 2
                 };
-                if path.chars().count() as i32 * 8 > path_w {
-                    let tail = path
-                        .chars()
-                        .rev()
-                        .take((path_w / 8 - 1).max(0) as usize)
-                        .collect::<Vec<_>>();
-                    path = format!("…{}", tail.into_iter().rev().collect::<String>());
-                }
-                ui.text(left + 16, baseline, path_w, &path, ui.dim);
+                let (parent, name) = footer_path(&path, (path_w / 8) as usize);
+                let start = left + 18;
+                let name_x = start + parent.width() as i32 * 8;
+                ui.text(
+                    start,
+                    baseline,
+                    path_w,
+                    &parent,
+                    mix(bg, fg, if focused { 0.40 } else { 0.26 }),
+                );
+                ui.text(
+                    name_x,
+                    baseline,
+                    path_w,
+                    &name,
+                    mix(bg, fg, if focused { 0.76 } else { 0.50 }),
+                );
                 if !pane.repo.is_empty() {
-                    let x = left + 16 + (path.chars().count() as i32 * 8).min(path_w) + 14;
+                    let x = name_x + name.width() as i32 * 8 + 14;
                     ui.rect([x, baseline - 6, 1, 12], 0, ui.line, 255);
                     ui.text(
                         x + 14,

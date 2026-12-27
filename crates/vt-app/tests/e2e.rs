@@ -634,6 +634,9 @@ printf '\033]104;1\007\033]110\007\033]111\007\033]112\007OSC_RESET\n'
                 sleep(Duration::from_millis(800));
                 send("@probe:word");
                 marker("caret aligned 19");
+                let edits = fs::read_to_string(&log).unwrap();
+                assert!(edits.contains("erase sample "), "missing erased glyph");
+                assert!(edits.contains("word motion "), "missing word easing");
                 sleep(Duration::from_millis(300));
                 send("@probe:capture word");
                 marker("shown word");
