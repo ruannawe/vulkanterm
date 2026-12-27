@@ -1,0 +1,31 @@
+name: Publish Linux release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Publish the tested packages from this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(grep -m1 '^version = "' Cargo.toml | cut -d'"' -f2)
+          test "$GITHUB_REF_NAME" = "v$version"
+          run=$(gh run list --workflow packages.yml --branch main --event push --commit "$GITHUB_SHA" --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          test -n "$run" && test "$run" != null || { echo "No successful package build for $GITHUB_SHA"; exit 1; }
+          gh run download "$run" -n vulkanterm-linux-x86_64 -D packages
+          cd packages
+          sha256sum -c SHA256SUMS
+          deb=(vulkanterm_"${version}"-*_amd64.deb)
+          arch=(vulkanterm-"${version}"-*-x86_64.pkg.tar.zst)
+          test -f "${deb[0]}" && test -f "${arch[0]}" || exit 1
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "VulkanTerm $GITHUB_REF_NAME" \
+            --notes-file "../docs/releases/$GITHUB_REF_NAME.md" "${deb[@]}" "${arch[@]}" SHA256SUMS

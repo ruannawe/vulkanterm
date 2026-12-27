@@ -26,12 +26,16 @@ jobs:
           desktop-file-validate packaging/vulkanterm.desktop
           cargo test --locked --release -p vulkanterm --test startup
           cargo build --locked --release -p vulkanterm
+          cargo metadata --locked --format-version 1 --filter-platform x86_64-unknown-linux-gnu | python3 packaging/notices.py > target/THIRD-PARTY.txt
       - name: Build and install the Debian package
         run: |
           sh packaging/deb.sh
           sudo apt-get install -y ./target/packages/*.deb
           /usr/bin/vulkanterm --version
           /usr/bin/vulkanterm --list-themes
+          test -s /usr/share/licenses/vulkanterm/THIRD-PARTY.txt
+          sudo apt-get remove -y vulkanterm
+          test ! -e /usr/bin/vulkanterm
       - name: Build and install the Arch package
         run: |
           docker run --rm -e PKG_RELEASE -v "$PWD:/source:ro" -v "$PWD/target/packages:/out" archlinux:base-devel bash -eu -c '
@@ -40,7 +44,7 @@ jobs:
             cd /home/builder
             cp -r /source/packaging .
             cp packaging/PKGBUILD .
-            for file in target/release/vulkanterm crates/vt-app/METALTERM-LICENSE crates/vt-shell/src/completion/LICENSE vendor/vt100/LICENSE; do
+            for file in LICENSE-MIT LICENSE-APACHE target/THIRD-PARTY.txt target/release/vulkanterm crates/vt-app/METALTERM-LICENSE crates/vt-shell/src/completion/LICENSE vendor/vt100/LICENSE; do
               mkdir -p "$(dirname "$file")"
               cp "/source/$file" "$file"
             done
@@ -48,6 +52,9 @@ jobs:
             pacman -U --noconfirm ./*.pkg.tar.zst
             /usr/bin/vulkanterm --version
             /usr/bin/vulkanterm --list-themes
+            test -s /usr/share/licenses/vulkanterm/THIRD-PARTY.txt
+            pacman -R --noconfirm vulkanterm
+            test ! -e /usr/bin/vulkanterm
             cp ./*.pkg.tar.zst /out/
           '
       - name: Generate checksums

@@ -9,3 +9,8 @@ licenses="$prefix/share/licenses/vulkanterm"
 install -Dm644 crates/vt-app/METALTERM-LICENSE "$licenses/metalterm"
 install -Dm644 crates/vt-shell/src/completion/LICENSE "$licenses/completion"
 install -Dm644 vendor/vt100/LICENSE "$licenses/vt100"
+install -Dm644 LICENSE-MIT "$licenses/LICENSE-MIT"
+install -Dm644 LICENSE-APACHE "$licenses/LICENSE-APACHE"
+if [ -f target/THIRD-PARTY.txt ]; then
+    install -Dm644 target/THIRD-PARTY.txt "$licenses/THIRD-PARTY.txt"
+fi
