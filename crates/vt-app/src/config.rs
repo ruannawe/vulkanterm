@@ -152,27 +152,30 @@ impl Config {
         if cfg.typography.family.is_empty() {
             cfg.typography.family = "monospace".into();
         }
+        use crate::motion::{CURSORS, ERASE, KEYS, LIFT, REDUCE, SWITCH};
+        if cfg.motion.cursor_motion == "snap" {
+            cfg.motion.cursor_motion = "off".into();
+        }
+        let m = &cfg.motion;
         for (field, valid) in [
             (
                 "motion.delete_mode",
-                matches!(cfg.motion.delete_mode.as_str(), "off" | "shatter"),
+                ERASE.contains(&m.delete_mode.as_str()),
             ),
+            ("motion.keypress", KEYS.contains(&m.keypress.as_str())),
             (
-                "motion.keypress",
-                matches!(cfg.motion.keypress.as_str(), "off" | "rise"),
+                "motion.status_bar_animation",
+                SWITCH.contains(&m.status_bar_animation.as_str()),
             ),
-            (
-                "motion.feed_lift",
-                matches!(cfg.motion.feed_lift.as_str(), "off" | "smooth"),
-            ),
-            ("motion.duration", cfg.motion.duration <= 600),
+            ("motion.feed_lift", LIFT.contains(&m.feed_lift.as_str())),
+            ("motion.duration", m.duration <= 600),
             (
                 "motion.reduce_motion",
-                matches!(cfg.motion.reduce_motion.as_str(), "off" | "on"),
+                REDUCE.contains(&m.reduce_motion.as_str()),
             ),
             (
                 "motion.cursor_motion",
-                matches!(cfg.motion.cursor_motion.as_str(), "off" | "ease"),
+                CURSORS.contains(&m.cursor_motion.as_str()),
             ),
             (
                 "window.confirm_close",
@@ -381,6 +384,7 @@ pub fn watch(app: &super::AppState) -> Result<(), Box<dyn std::error::Error>> {
                             state.gutter = c.appearance.command_gutter;
                             state.cursor.reset();
                             state.effects = Default::default();
+                            state.scroll_slide = Default::default();
                             state.base_colors = (c.background_rgba(), c.foreground_rgba());
                             state.saved_theme = c.theme();
                             state.motion = c.motion;

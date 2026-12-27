@@ -39,12 +39,13 @@ grain = 1.0 # 0.3 a 1.8
 sheen = 1.0 # 0 a 1.6
 
 [motion]
-feed_lift = "smooth" # smooth ou off
-keypress = "rise" # rise ou off
-delete_mode = "shatter" # shatter ou off
-cursor_motion = "ease" # off ou ease
-duration = 240 # 0 a 600 ms
-reduce_motion = "off" # on ou off
+feed_lift = "smooth" # off, smooth, spring
+keypress = "rise" # off, fade, rise, pop, extrude, heat, echo, drop, ink, squeeze
+status_bar_animation = "on" # off, on
+delete_mode = "shatter" # off, iris, undertow, echo, bleed, unravel, recede, sublime, shatter
+cursor_motion = "ease" # off, ease, spring, smear, squash, phosphor, arc
+duration = 240 # 0 a 600 ms. Zero desativa as animações
+reduce_motion = "system" # off, on, system
 
 [scroll]
 smooth = true

@@ -311,15 +311,28 @@ impl AppState {
                     now,
                 );
             }
+            if focused && view.dock.is_some() {
+                view.first += self.effects.lift_offset(view.pitch, &self.motion, now);
+            }
             let origin = |r, c: u16| view.display(screen, r, c);
             let [x, y, right, bottom] = view.bounds;
+            let cursor_color = colors.cursor.filter(|_| view.dock.is_none());
+            if focused && !pane.exited && !screen.hide_cursor() && screen.scrollback() == 0 {
+                let (r, c) = screen.cursor_position();
+                let target = origin(r, c.min(area.w - 1));
+                self.cursor.cell = view.cell;
+                self.cursor.pitch = view.pitch;
+                let drawn = self
+                    .cursor
+                    .sample(target, view.dock == Some(r), &self.motion, now);
+                cursor = Some((target, cursor_color, drawn, view.bounds));
+            }
             if let Some(color) = colors.background {
                 let height = bottom - y - (FOOTER as f32 * grid.scale).round() as i32;
                 if height > 0 {
                     pane_backgrounds.push((x, y, (right - x) as u16, height as u16, color));
                 }
             }
-            let cursor_color = colors.cursor.filter(|_| view.dock.is_none());
             let line = crate::chrome::mix(rgb(self.background), rgb(self.foreground), 0.08);
             let stroke = grid.scale.round().max(1.) as u16;
             if area.x > 0 {
@@ -345,6 +358,7 @@ impl AppState {
                     if let Some((start, row)) = screen.live_input() {
                         let y = view.input_y;
                         ink.push(Cell {
+                            motion: Default::default(),
                             text: "❯",
                             x: view.left,
                             y,
@@ -360,6 +374,7 @@ impl AppState {
                                 .filter(|cell| cell.has_contents() && !cell.is_wide_continuation())
                             {
                                 ink.push(Cell {
+                                    motion: Default::default(),
                                     text: cell.contents(),
                                     x: view.origin(r, c).0,
                                     y,
@@ -382,6 +397,7 @@ impl AppState {
                         _ => role(3, [255, 180, 110]),
                     };
                     ink.push(Cell {
+                        motion: Default::default(),
                         text: "❯",
                         x,
                         y,
@@ -401,6 +417,7 @@ impl AppState {
                             let remaining = area.w.saturating_sub((col - start).saturating_add(2));
                             if suffix.width() <= usize::from(remaining) {
                                 ink.push(Cell {
+                                    motion: Default::default(),
                                     text: suffix,
                                     x: origin(r, col).0,
                                     y,
@@ -412,12 +429,14 @@ impl AppState {
                     }
                     if view.dock == Some(r)
                         && screen.cursor_position().1 == start
+                        && !(focused && self.effects.erasing())
                         && start + 21 < area.w
                         && (start..area.w)
                             .all(|c| screen.cell(r, c).is_none_or(|cell| !cell.has_contents()))
                     {
                         placeholder |= focused;
                         ink.push(Cell {
+                            motion: Default::default(),
                             text: "Type a command…",
                             x: origin(r, start + 1).0,
                             y,
@@ -480,6 +499,7 @@ impl AppState {
                     if focused
                         && !pane.exited
                         && self.typography.cursor == "block"
+                        && !self.cursor.running()
                         && !screen.hide_cursor()
                         && screen.scrollback() == 0
                         && screen.cursor_position() == (r, c)
@@ -500,19 +520,29 @@ impl AppState {
                         lines.push((x, y + grid.height as i32 - 2, width, fg));
                     }
                     if cell.has_contents() {
-                        let offset = if focused && self.effects.active {
-                            self.effects.offset(
-                                (x, y),
-                                view.dock.is_some_and(|d| r < d),
-                                view.pitch,
-                                &self.motion,
-                                now,
-                            )
+                        let motion = if focused && self.effects.active {
+                            self.effects.keypress((x, y), view, now)
                         } else {
-                            0
+                            Default::default()
                         };
-                        let y = y + offset;
+                        #[cfg(feature = "e2e")]
+                        if motion.mode != 0 {
+                            eprintln!(
+                                "glyph key {} {}",
+                                self.motion.keypress, self.motion.delete_mode
+                            );
+                        }
+                        if motion.mode == 6 {
+                            ink.push(Cell {
+                                motion: Default::default(),
+                                text: cell.contents(),
+                                x,
+                                y,
+                                tint: fg,
+                            });
+                        }
                         ink.push(Cell {
+                            motion,
                             text: cell.contents(),
                             x,
                             y,
@@ -547,23 +577,36 @@ impl AppState {
                     logical(grid.width.into()).max(1),
                     logical(grid.height.into()).max(1),
                 ]);
-                if !screen.hide_cursor() && screen.scrollback() == 0 {
-                    cursor = Some((point, cursor_color, view.dock == Some(r)));
-                }
             }
         }
         let screen = self.active.session.as_ref().unwrap().display_screen();
         if let Some((view, background, foreground)) = ghost_view {
-            for ((x, y), text, alpha) in
+            for ((x, y), text, alpha, motion) in
                 self.effects
                     .ghosts(screen, view, grid.scale, self.motion.duration, now)
             {
-                ink.push(Cell {
-                    x,
-                    y,
-                    text,
-                    tint: Some(crate::chrome::mix(background, foreground, alpha)),
-                });
+                #[cfg(feature = "e2e")]
+                if motion.mode != 0 {
+                    eprintln!(
+                        "glyph erase {} {}",
+                        self.motion.keypress, self.motion.delete_mode
+                    );
+                }
+                let count = match motion.mode {
+                    13 => 3,
+                    15 => 6,
+                    17 => 7,
+                    _ => 1,
+                };
+                for piece in 0..count {
+                    ink.push(Cell {
+                        motion: vt_atlas::GlyphMotion { piece, ..motion },
+                        x,
+                        y,
+                        text,
+                        tint: Some(crate::chrome::mix(background, foreground, alpha)),
+                    });
+                }
             }
         }
         let mut batch = self
@@ -608,23 +651,45 @@ impl AppState {
         for (point, side, alpha) in particles {
             batch.panel(point, (side, side), 0, rgb(self.foreground), alpha);
         }
-        if cursor.is_none() || self.typography.cursor == "block" {
+        if cursor.is_none() {
             self.cursor.reset();
         }
-        if let Some((point, override_color, dock)) = cursor {
-            let (x, y) = self.cursor.sample(point, dock, &self.motion, now);
+        if let Some((_point, override_color, (x, y), [l, top, r, b])) = cursor {
             #[cfg(feature = "e2e")]
             if self.probe.as_ref().is_some_and(|p| p.check_caret) && !self.cursor.easing_word() {
-                assert_eq!((x, y), point, "caret lagged behind the PTY edit");
+                assert_eq!((x, y), _point, "caret lagged behind the PTY edit");
                 eprintln!("caret aligned {}", screen.cursor_position().1);
             }
             let cursor_tint = override_color.or_else(|| theme.map(|_| role(3, [255, 180, 110])));
-            match self.typography.cursor.as_str() {
-                "underline" => {
-                    batch.rectangle(x, y + grid.height as i32 - 2, grid.width, 2, cursor_tint)
+            let block = self.typography.cursor == "block";
+            let (cw, ch, shift) = match self.typography.cursor.as_str() {
+                "underline" => (grid.width, 2, grid.height as i32 - 2),
+                "block" => (grid.width, grid.height, 0),
+                _ => ((grid.width / 5).max(2), grid.height, 0),
+            };
+            let tint = cursor_tint.unwrap_or(rgb(self.foreground));
+            for &((tx, ty), alpha) in &self.cursor.trail {
+                if tx >= l
+                    && tx + i32::from(cw) <= r
+                    && ty >= top
+                    && ty + shift + i32::from(ch) <= b
+                {
+                    batch.panel((tx, ty + shift), (cw, ch), 0, tint, alpha);
                 }
-                "block" => {}
-                _ => batch.rectangle(x, y, (grid.width / 5).max(2), grid.height, cursor_tint),
+            }
+            if !block || self.cursor.running() {
+                let s = self.cursor.stretch.clamp(1., if block { 1.9 } else { 1.3 });
+                let sx = if self.cursor.vertical { 1. / s } else { s };
+                let width = (cw as f32 * sx).round().max(1.) as u16;
+                let height = (ch as f32 / sx).round().max(1.) as u16;
+                let x = (x + (cw as i32 - width as i32) / 2).clamp(l, (r - width as i32).max(l));
+                let y = (y + shift + (ch as i32 - height as i32) / 2)
+                    .clamp(top, (b - height as i32).max(top));
+                if block {
+                    batch.panel((x, y), (width, height), 0, tint, 175);
+                } else {
+                    batch.rectangle(x, y, width, height, cursor_tint);
+                }
             }
         }
         self.paint_chrome(grid, &mut batch)?;

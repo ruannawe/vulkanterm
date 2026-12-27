@@ -6,12 +6,18 @@ layout(std430, binding = 0) readonly buffer Text {
 };
 layout(location=0) in vec2 uv;
 layout(location=1) flat in uint colored;
-layout(location=2) flat in uint tint;
+layout(location=2) flat in vec4 ink;
 layout(location=3) flat in vec2 extent;
 layout(location=0) out vec4 color;
 
+layout(location=4) flat in vec2 atlas;
+layout(location=5) flat in uint animated;
+vec4 sampleGlyph(ivec2 p) {
+    if (any(lessThan(p,ivec2(0))) || any(greaterThanEqual(p,ivec2(extent)))) return vec4(0.);
+    uvec2 xy=uvec2(atlas)+uvec2(p);
+    return unpackUnorm4x8(data[header.w+xy.y*header.z+xy.x]);
+}
 void main() {
-    vec4 ink = tint == 0u ? foreground : unpackUnorm4x8(tint);
     if (colored > 4u) {
         vec2 halfSize = 0.5 * extent;
         float r = min(float(colored - 4u), min(halfSize.x, halfSize.y));
@@ -37,7 +43,15 @@ void main() {
         color = ink;
         return;
     }
-    uint index = header.w + uint(uv.y) * header.z + uint(uv.x);
-    vec4 texel = unpackUnorm4x8(data[index]);
-    color = colored == 1u ? texel : vec4(ink.rgb, ink.a * texel.a);
+    vec4 texel;
+    if (animated==0u) {
+        texel=sampleGlyph(ivec2(uv));
+    } else {
+        // Filter only within this atlas entry during subpixel motion.
+        ivec2 p=ivec2(floor(uv-.5));
+        vec2 f=fract(uv-.5);
+        texel=mix(mix(sampleGlyph(p),sampleGlyph(p+ivec2(1,0)),f.x),
+                  mix(sampleGlyph(p+ivec2(0,1)),sampleGlyph(p+ivec2(1,1)),f.x),f.y);
+    }
+    color=vec4(colored==1u ? texel.rgb : ink.rgb, texel.a*ink.a);
 }

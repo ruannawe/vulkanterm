@@ -15,11 +15,11 @@ O [leitor atual](../crates/vt-app/src/config.rs) abre `$XDG_CONFIG_HOME/vulkante
 | `appearance.material` | `grain = 1.0`, `sheen = 1.0` |
 | `scroll` | `smooth = true` |
 | `typography` | `family = "monospace"`, `font_size = 14.0` em pixels lógicos, `line_height = 1.2`, `cursor = "bar"` |
-| `motion` | `feed_lift = "smooth"`, `keypress = "rise"`, `delete_mode = "shatter"`, `cursor_motion = "ease"` (cada um aceita `"off"`), `duration = 240`, `reduce_motion = "off"` ou `"on"` |
+| `motion` | `feed_lift = "smooth"`, `keypress = "rise"`, `delete_mode = "shatter"`, `cursor_motion = "ease"` (cada um aceita `"off"`), `duration = 240`, `status_bar_animation = "on"`, `reduce_motion = "system"`. Veja a tabela Motion abaixo |
 
 ## Compatibilidade dos arquivos
 
-O VulkanTerm usa os mesmos nomes em 22 dos 40 campos da referência. As seis opções locais são `window.title`, `window.width`, `window.height`, `colors.background`, `colors.foreground` e `shell.git_status`. As outras 18 chaves da referência ainda não têm efeito. Alguns valores também diferem, como os modos de animação aceitos na tabela acima.
+O VulkanTerm usa os mesmos nomes em 23 dos 40 campos da referência. As seis opções locais são `window.title`, `window.width`, `window.height`, `colors.background`, `colors.foreground` e `shell.git_status`. As outras 17 chaves da referência ainda não têm efeito.
 
 Na ausência de `settings.toml`, o programa lê e monitora `config.toml`. A primeira gravação pelo painel ou pelo seletor de temas cria o novo arquivo e preserva o original. O leitor reconhece os [quatro nomes antigos](../README.md#upgrading-from-configtoml) nos dois arquivos. O nome novo tem prioridade para cada opção. Os dois arquivos nunca são mesclados.
 
@@ -64,7 +64,7 @@ A revisão [6a4306a](https://github.com/pioner92/metalterm/blob/6a4306a33ab287d3
 | `motion.cursor_motion` | `"ease"` | Ao vivo | `off`, `ease`, `spring`, `smear`, `squash`, `phosphor`, `arc` |
 | `scroll.smooth` | `true` | Ao vivo | Localmente, `scroll.smooth` suaviza o deslocamento visual após passos de linha |
 | `motion.duration` | 240 ms | Ao vivo | 0–600 ms, passo 20. Zero desativa as transições |
-| `motion.reduce_motion` | `"system"` | Ao vivo | `system`, `on`, `off`. Avaliar preferência do desktop |
+| `motion.reduce_motion` | `"system"` | Ao vivo | `system`, `on`, `off`. Ao iniciar, consulta o portal do desktop via `busctl`. Se indisponível, lê arquivos do KDE e GTK. Sem preferência detectada, permite animações |
 
 ### Shell · 5 campos
 

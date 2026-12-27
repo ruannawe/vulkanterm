@@ -253,13 +253,16 @@ impl TextPipeline {
         );
         for glyph in batch.glyphs() {
             let r = glyph.region;
+            let fx = glyph.motion;
+            // Keep the static and animated paths at eight words per instance.
+            let pack = |low: u16, high: u16| u32::from(low) | (u32::from(high) << 16);
             words.extend([
                 glyph.x as u32,
                 glyph.y as u32,
-                r.x.into(),
-                r.y.into(),
-                r.width.into(),
-                r.height.into(),
+                pack(r.x, u16::from_le_bytes([fx.mode, fx.piece])),
+                pack(r.y, fx.phase),
+                pack(r.width, fx.cell),
+                pack(r.height, fx.pitch),
                 if glyph.material {
                     4
                 } else if glyph.radius > 0 {

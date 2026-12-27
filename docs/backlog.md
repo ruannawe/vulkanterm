@@ -7,7 +7,7 @@ O escopo é reproduzir o [Metalterm 0.2.1 na revisão 6a4306a](https://github.co
 | Área | Próximo resultado verificável |
 |---|---|
 | Terminal | Conferir candidatos com IBus ou Fcitx5 e validar a cópia entre blocos. |
-| Sessão | Completar o piscar do cursor e as transições dos dados do rodapé. A [comparação com os vídeos](referencia-visual.md) já cobre a exclusão, o recuo do cursor e as alturas das faixas. |
+| Sessão | Completar o piscar do cursor e comparar os novos efeitos de Motion com gravações de cada modo. A [comparação com os vídeos](referencia-visual.md) já cobre a exclusão, o recuo do cursor e as alturas das faixas. |
 | Abas e painéis | Completar menus e lista de abas, mover uma aba entre janelas mantendo a sessão e restaurar layouts com shells novos. |
 | Preferências | Abrir uma janela própria, restaurar padrões e importar temas. Conferir os [40 campos](metalterm-config.md) e registrar diferenças de plataforma. |
 
@@ -42,7 +42,7 @@ Seguimos o [modelo de configurações do Metalterm](https://github.com/pioner92/
 
 | ID | Estado | Entrega e aceite |
 |---|---|---|
-| C01 | Parcial | O `settings.toml` usa os nomes da referência nos 22 campos em comum e migra os quatro nomes antigos na gravação. Seguir o [mapa de configurações](metalterm-config.md) para os outros 18 campos. Abrir o exemplo atual sem alterar a aparência, recarregar após salvamento atômico, apontar o campo inválido, preservar o último valor válido e manter o mesmo PID do shell. |
+| C01 | Parcial | O `settings.toml` usa os nomes da referência nos 23 campos em comum e migra os quatro nomes antigos na gravação. Seguir o [mapa de configurações](metalterm-config.md) para os outros 17 campos. Abrir o exemplo atual sem alterar a aparência, recarregar após salvamento atômico, apontar o campo inválido, preservar o último valor válido e manter o mesmo PID do shell. |
 | T01 | Parcial | Após C01, tornar o histórico ajustável de 0 a 50.000 linhas, com 10.000 como alvo para instalações novas. Estreitar e alargar a janela durante `seq 10000` e texto longo com CJK. Preservar linhas lógicas, posição de leitura, cursor, seleção e tamanho informado por `stty size`. Medir memória com 0, 10 mil e 50 mil. |
 | T02 | Parcial | Validar tela principal/alternativa, regiões de rolagem, reset, respostas a consultas de cursor e modos, títulos OSC 0/1/2. O [E2E de saída sincronizada](e2e.md#saída-sincronizada) cobre DECSET 2026, consulta do modo e liberação após 150 ms. O [E2E de cores](e2e.md#cores-osc) cobre OSC 4/10/11/12 e restauração por painel. O E2E cobre Vim, less, tmux e SSH com e sem a entrada de terminfo. O [vttest em 80 colunas](e2e.md#controle-do-cursor-com-vttest) cobre movimentos, alinhamento, DSR e atributos primários. Falta verificar a troca para 132 colunas. |
 | T03 | Parcial | Medir células pela fonte, suportar fallback, negrito, itálico, decorações, grafemas combinados, emoji ZWJ e largura dupla. Exercitar o limite do atlas sem perder glifos, inclusive após zoom e troca de monitor. |

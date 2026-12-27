@@ -641,6 +641,31 @@ printf '\033]104;1\007\033]110\007\033]111\007\033]112\007OSC_RESET\n'
                 send("@probe:capture word");
                 marker("shown word");
                 capture("word.png", false);
+                // Use unique reload markers and wait for the PTY echo to reach the glyph pass.
+                for (n, (key, erase)) in [
+                    ("fade", "iris"),
+                    ("rise", "undertow"),
+                    ("pop", "echo"),
+                    ("extrude", "bleed"),
+                    ("heat", "unravel"),
+                    ("echo", "recede"),
+                    ("drop", "sublime"),
+                    ("ink", "iris"),
+                    ("squeeze", "echo"),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    let lines = 110 + n;
+                    save(&format!("[shell]\ncommand='bash'\nscrollback={lines}\n[motion]\nkeypress='{key}'\ndelete_mode='{erase}'\nreduce_motion='off'"));
+                    marker(&format!("reload {lines}"));
+                    send("@probe:letter");
+                    marker(&format!("glyph key {key} {erase}"));
+                    send("@probe:backspace");
+                    marker(&format!("glyph erase {key} {erase}"));
+                }
+                save("[shell]\ncommand='bash'\nscrollback=119\ngit_status=true");
+                marker("reload 119");
                 send("@probe:clear-line");
                 send("seq 1 40");
                 sleep(Duration::from_millis(350));
@@ -680,6 +705,17 @@ printf '\033]104;1\007\033]110\007\033]111\007\033]112\007OSC_RESET\n'
     send("@probe:capture preferences");
     marker("shown preferences");
     capture("preferences.png", false);
+    for (action, setting) in [
+        ("@probe:choose-keypress", "keypress = \"squeeze\""),
+        ("@probe:choose-speed", "duration = 300"),
+    ] {
+        send(action);
+        wait_for(setting, || {
+            fs::read_to_string(root.join("vulkanterm/settings.toml"))
+                .unwrap()
+                .contains(setting)
+        });
+    }
     send("@probe:toggle-erase");
     wait_for("persistent erase setting", || {
         fs::read_to_string(root.join("vulkanterm/settings.toml"))

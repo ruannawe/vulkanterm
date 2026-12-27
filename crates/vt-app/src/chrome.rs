@@ -175,6 +175,7 @@ impl Ui<'_> {
     }
     fn preferences(&mut self, app: &AppState, s: &crate::settings::Settings) {
         use crate::settings::{nav_height, Layout, GROUPS};
+        let layout = s.layout(app);
         let Layout {
             x,
             y,
@@ -183,7 +184,7 @@ impl Ui<'_> {
             side,
             first,
             rows,
-        } = s.layout(app);
+        } = layout;
         self.labels.clear();
         self.rect(
             [0, 0, app.logical_width as i32, app.logical_height as i32],
@@ -230,6 +231,55 @@ impl Ui<'_> {
         }
         let span = (w - side - 24).clamp(70, 196);
         for (i, row) in s.options(app, 1).iter().enumerate().skip(first).take(rows) {
+            if s.group == 1 && layout.has_chips() {
+                let top = y + layout.row_top(i);
+                let center = top + 20;
+                if i == s.index {
+                    self.rect(
+                        [
+                            x + side + 6,
+                            top,
+                            w - side - 12,
+                            layout.row_top(i + 1) - layout.row_top(i) - 1,
+                        ],
+                        6,
+                        mix(self.panel, self.accent, 0.075),
+                        255,
+                    );
+                }
+                self.text(
+                    x + side + 16,
+                    center,
+                    138,
+                    row.name,
+                    if i == s.index { self.accent } else { self.fg },
+                );
+                if let Some((_, key, _)) = &row.change {
+                    if *key == "duration" {
+                        let start = x + side + 155;
+                        let width = w - side - 245;
+                        let progress = width * app.motion.duration as i32 / 600;
+                        self.rect([start, center - 2, width, 4], 2, self.line, 255);
+                        if progress > 0 {
+                            self.rect([start, center - 2, progress, 4], 2, self.accent, 255);
+                        }
+                        self.rect([start + progress - 5, center - 5, 10, 10], 5, self.fg, 255);
+                        self.text(x + w - 76, center, 68, &row.label, self.fg);
+                    }
+                    for c in layout.chips(i, key) {
+                        let active = row.label == c.value;
+                        let color = if active { self.accent } else { self.dim };
+                        self.rect(
+                            [x + c.x, y + c.y, c.width, 22],
+                            6,
+                            mix(self.panel, color, if active { 0.18 } else { 0.08 }),
+                            255,
+                        );
+                        self.text(x + c.x + 7, y + c.y + 11, c.width - 12, c.value, color);
+                    }
+                }
+                continue;
+            }
             let top = y + 54 + (i - first) as i32 * 40;
             let selected = i == s.index;
             let narrow = w - side < 410;
@@ -855,16 +905,19 @@ impl AppState {
                 self.frame.maximized,
             );
         }
+        let now = std::time::Instant::now();
+        let pixels = self.window_pixels();
+        self.footer_active = false;
         for (id, raw) in self.ws.layout(grid.area()) {
             let focused = id == self.ws.id();
             let pane = if focused {
-                &self.active
+                &mut self.active
             } else {
-                &self.ws.hidden[&id]
+                self.ws.hidden.get_mut(&id).unwrap()
             };
             let s = pane.session.as_ref().unwrap();
             let status = s.display_status();
-            let view = grid.view(raw, s, self.window_pixels());
+            let view = grid.view(raw, s, pixels);
             let logical = |n: i32| (n as f32 / grid.scale).round() as i32;
             let [left, _, end, h] = view.bounds.map(logical);
             let w = end - left;
@@ -955,45 +1008,67 @@ impl AppState {
                     budget / 2
                 };
                 let (parent, name) = footer_path(&path, (path_w / 8) as usize);
-                let start = left + 18;
+                let path_t = pane.footer.path.sample(&path, 320., &self.motion, now);
+                let repo_t = pane.footer.repo.sample(&pane.repo, 380., &self.motion, now);
+                let msg_t = pane
+                    .footer
+                    .message
+                    .sample(&message, 380., &self.motion, now);
+                self.footer_active |= path_t < 1. || repo_t < 1. || msg_t < 1.;
+                let start = left + 18 - ((1. - path_t) * 10.).round() as i32;
                 let name_x = start + parent.width() as i32 * 8;
                 ui.text(
                     start,
                     baseline,
                     path_w,
                     &parent,
-                    mix(bg, fg, if focused { 0.40 } else { 0.26 }),
+                    mix(bg, fg, path_t * if focused { 0.40 } else { 0.26 }),
                 );
                 ui.text(
                     name_x,
                     baseline,
                     path_w,
                     &name,
-                    mix(bg, fg, if focused { 0.76 } else { 0.50 }),
+                    mix(bg, fg, path_t * if focused { 0.76 } else { 0.50 }),
                 );
                 if !pane.repo.is_empty() {
                     let x = name_x + name.width() as i32 * 8 + 14;
                     ui.rect([x, baseline - 6, 1, 12], 0, ui.line, 255);
                     ui.text(
                         x + 14,
-                        baseline,
+                        baseline + ((1. - repo_t) * 6.).round() as i32,
                         left + right - x - 22,
                         &pane.repo,
-                        role(7, [143, 168, 150]),
+                        mix(bg, role(7, [143, 168, 150]), repo_t),
+                    );
+                }
+                if msg_t < 1. {
+                    let old = pane.footer.message.previous();
+                    let width = (old.width() as i32 * 8).min(w - right - 16);
+                    ui.text(
+                        left + w - 16 - width,
+                        baseline - (msg_t * 7.).round() as i32,
+                        width,
+                        old,
+                        mix(bg, ui.dim, 1. - msg_t),
                     );
                 }
                 ui.text(
                     left + right,
-                    baseline,
+                    baseline + ((1. - msg_t) * 7.).round() as i32,
                     w - right,
                     &message,
-                    if message.starts_with("Exit 0") {
-                        role(7, [143, 168, 150])
-                    } else if message.starts_with("Exit ") {
-                        role(6, [212, 130, 111])
-                    } else {
-                        ui.dim
-                    },
+                    mix(
+                        bg,
+                        if message.starts_with("Exit 0") {
+                            role(7, [143, 168, 150])
+                        } else if message.starts_with("Exit ") {
+                            role(6, [212, 130, 111])
+                        } else {
+                            ui.dim
+                        },
+                        msg_t,
+                    ),
                 );
             }
             ui.dim = dim;
@@ -1007,6 +1082,7 @@ impl AppState {
         }
         let layer = self.engine.layout_cells(
             ui.labels.iter().map(|(text, x, y, c)| Cell {
+                motion: Default::default(),
                 text,
                 x: *x,
                 y: *y,

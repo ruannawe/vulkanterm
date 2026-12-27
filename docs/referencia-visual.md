@@ -41,7 +41,9 @@ No rodapé, o diretório atual tem mais contraste que o caminho anterior. O dire
 
 ### Comparação de movimento em 27/12/2026
 
-A gravação cruzou o limiar de visibilidade da letra em 550 ms. Na primeira execução em Weston, a opacidade calculada pelo renderizador cruzou o limiar equivalente em 562 ms. As nove amostras do cursor ficaram dentro da tolerância de 10% da largura da palavra. Os testes comparam essas medidas e as alturas das faixas. A trajetória de cada partícula, a tipografia e a escala fracionária ainda exigem revisão visual. Faltam o piscar do cursor e as transições dos dados do rodapé.
+A gravação cruzou o limiar de visibilidade da letra em 550 ms. Na primeira execução em Weston, a opacidade calculada pelo renderizador cruzou o limiar equivalente em 562 ms. As nove amostras do cursor ficaram dentro da tolerância de 10% da largura da palavra. Os testes comparam essas medidas e as alturas das faixas. A trajetória de cada partícula, a tipografia e a escala fracionária ainda exigem revisão visual. Falta o piscar do cursor. O caminho e os indicadores do rodapé já têm transições.
+
+O [painel Motion](visual/preferences.png) inclui os oito controles da referência. O efeito Rise começa transparente, 5/24 de linha abaixo da posição final. O shader calcula o deslocamento e a opacidade a cada quadro. Os demais modos também precisam de comparação quadro a quadro com gravações específicas, especialmente a dispersão, a cor e o desfoque ao apagar.
 
 ### Resultado em 25/12/2026
 

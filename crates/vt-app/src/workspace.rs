@@ -10,6 +10,7 @@ use vt_shell::{PtyEvent, Session};
 pub struct Pane {
     pub session: Option<Session>,
     pub repo: String,
+    pub footer: crate::motion::Footer,
     pub generation: u64,
     pub exited: bool,
     pub selection: Selection,

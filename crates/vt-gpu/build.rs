@@ -1,6 +1,7 @@
 use std::{env, path::PathBuf, process::Command};
 
 fn main() {
+    println!("cargo:rerun-if-changed=shaders/motion.glsl");
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     for name in ["text.vert", "text.frag"] {
         let source = format!("shaders/{name}");

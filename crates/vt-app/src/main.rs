@@ -105,6 +105,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     let config = Config::load();
+    // Resolve desktop preferences before handling keyboard events.
+    motion::system_reduced();
     let background = config.background_rgba();
 
     let conn = Connection::connect_to_env()?;
@@ -174,6 +176,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         scroll_slide: Default::default(),
         tab_slide: Default::default(),
         effects: Default::default(),
+        footer_active: false,
         cursor: Default::default(),
         material: config.appearance.material,
         typography: config.typography,
@@ -276,6 +279,7 @@ struct AppState {
     tab_slide: motion::Slide,
     scroll_slide: motion::Slide,
     effects: motion::Effects,
+    footer_active: bool,
     cursor: motion::Cursor,
     material: config::Material,
     typography: config::Typography,
@@ -555,6 +559,7 @@ impl CompositorHandler for AppState {
         self.frame_callback_pending = false;
         if self.cursor.running()
             || self.effects.active
+            || self.footer_active
             || self.scroll_slide.running()
             || self.tab_slide.running()
         {

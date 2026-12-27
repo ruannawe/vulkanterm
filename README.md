@@ -15,7 +15,9 @@ A native Wayland terminal for Linux, written in Rust and rendered with Vulkan.
 
 ## Settings
 
-Click the gear or press **Ctrl+,**. Tab changes sections, ↑ and ↓ select an option, ← and → save changes, and Esc closes the panel. To disable animations such as the [Backspace effect](docs/visual/shatter.png), enable **Motion → Reduce motion**.
+Click the gear or press **Ctrl+,**. Tab changes sections, ↑ and ↓ select an option, ← and → save changes, and Esc closes the panel.
+
+Under [Motion](docs/visual/preferences.png), choose **Keypress** for typing, **Erase** for Backspace and **Cursor motion** for navigation. Click a preset or cycle with ← and →. **Speed** scales the animation durations. Set **Reduce motion** to **On** to disable animations. **System** checks the desktop preference at startup.
 
 The settings panel and your editor share `~/.config/vulkanterm/settings.toml`. If you set `XDG_CONFIG_HOME`, the file lives at `$XDG_CONFIG_HOME/vulkanterm/settings.toml`. The file is optional.
 
@@ -161,7 +163,7 @@ VulkanTerm is an independent project in active development. The goal is to bring
 
 ## Credits
 
-Thank you to [Alex Shumihin and Metalterm](https://github.com/pioner92/metalterm) for the inspiration and the [color palettes](crates/vt-app/METALTERM-LICENSE). VulkanTerm uses its own material shader and a [locally modified version of vt100](vendor/vt100/LOCAL.md) for reflow and navigation.
+Thank you to [Alex Shumihin and Metalterm](https://github.com/pioner92/metalterm) for the inspiration and the [color palettes and animation formulas](crates/vt-app/METALTERM-LICENSE). VulkanTerm uses its own material shader and a [locally modified version of vt100](vendor/vt100/LOCAL.md) for reflow and navigation.
 
 ## License
 

@@ -484,10 +484,31 @@ impl crate::AppState {
                 self.key(key(Keysym::Tab));
                 self.key(key(Keysym::Down));
                 self.key(key(Keysym::Down));
+                self.key(key(Keysym::Down));
                 assert_eq!(self.settings.as_ref().unwrap().group, 1);
                 eprintln!("settings open");
             }
+            "choose-keypress" | "choose-speed" => {
+                let layout = self.settings.as_ref().unwrap().layout(self);
+                let (x, y) = if command == "choose-keypress" {
+                    let chip = layout
+                        .chips(1, "keypress")
+                        .into_iter()
+                        .find(|chip| chip.value == "squeeze")
+                        .unwrap();
+                    (chip.x + 5, chip.y + 10)
+                } else {
+                    (
+                        (layout.side + 155 + layout.w - 90) / 2,
+                        layout.row_top(6) + 20,
+                    )
+                };
+                self.probe_click(((layout.x + x) as f64, (layout.y + y) as f64));
+            }
             "toggle-erase" => {
+                self.key(key(Keysym::Up));
+                self.key(key(Keysym::Up));
+                self.key(key(Keysym::Up));
                 self.key(key(Keysym::Right));
                 self.key(key(Keysym::Escape));
             }

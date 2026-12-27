@@ -23,7 +23,7 @@ Se você usa Nix, execute `nix-shell` na raiz do repositório antes dos comandos
 
 ## Migração das preferências
 
-O cenário `wayland_vulkan` começa com `config.toml`, troca esse arquivo por gravação atômica e testa uma recarga inválida e outra válida. Ao salvar o tema pela interface, verifica a criação de `settings.toml`, os nomes novos, um comentário e o conteúdo original intacto. O restante do cenário edita o novo arquivo com a sessão aberta.
+O cenário `wayland_vulkan` começa com `config.toml`, troca esse arquivo por gravação atômica e testa uma recarga inválida e outra válida. Ao salvar o tema pela interface, verifica a criação de `settings.toml`, os nomes novos, um comentário e o conteúdo original intacto. O restante do cenário edita o novo arquivo com a sessão aberta. O teste clica em Squeeze e em 300 ms no painel Motion, muda Erase pelo teclado e verifica os três valores gravados. Com `VT_TEST_SHELLS=1`, o Bash exercita cada efeito de digitação e exclusão. O teste confere a seleção do efeito ao montar os glifos e captura Shatter para revisão visual.
 
 ## Composição de texto no Wayland
 

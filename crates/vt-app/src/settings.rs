@@ -15,6 +15,7 @@ pub struct Settings {
     pub index: usize,
     pub failed: bool,
 }
+#[derive(Clone, Copy)]
 pub struct Layout {
     pub x: i32,
     pub y: i32,
@@ -23,6 +24,62 @@ pub struct Layout {
     pub side: i32,
     pub first: usize,
     pub rows: usize,
+}
+pub fn choices(key: &str) -> &'static [&'static str] {
+    use crate::motion::*;
+    match key {
+        "feed_lift" => LIFT,
+        "keypress" => KEYS,
+        "delete_mode" => ERASE,
+        "cursor_motion" => CURSORS,
+        "reduce_motion" => REDUCE,
+        "status_bar_animation" | "smooth" => SWITCH,
+        _ => &[],
+    }
+}
+
+pub struct Chip {
+    pub value: &'static str,
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+}
+
+impl Layout {
+    pub fn has_chips(&self) -> bool {
+        self.w - self.side >= 495 && self.h >= self.row_top(8) + 42
+    }
+
+    // One layout for hit testing and painting. On small windows keep the arrow selector.
+    pub fn chips(&self, index: usize, key: &str) -> Vec<Chip> {
+        if !self.has_chips() {
+            return vec![];
+        }
+        self.positions(key, self.row_top(index) + 9).collect()
+    }
+    fn positions(&self, key: &str, mut y: i32) -> impl Iterator<Item = Chip> + '_ {
+        let left = self.side + 155;
+        let mut x = left;
+        choices(key).iter().map(move |&value| {
+            let width = value.len() as i32 * 8 + 14;
+            if x + width > self.w - 10 {
+                x = left;
+                y += 24;
+            }
+            let chip = Chip { value, x, y, width };
+            x += width + 4;
+            chip
+        })
+    }
+    pub fn row_top(&self, index: usize) -> i32 {
+        let wrap: i32 = [(1, "keypress"), (3, "delete_mode"), (4, "cursor_motion")]
+            .into_iter()
+            .filter(|(i, _)| *i < index)
+            .filter_map(|(_, key)| self.positions(key, 0).last())
+            .map(|chip| chip.y)
+            .sum();
+        54 + index as i32 * 40 + wrap
+    }
 }
 impl Settings {
     pub fn layout(&self, app: &AppState) -> Layout {
@@ -51,7 +108,7 @@ impl Settings {
             })
         };
         let flag = |b| if b { "On" } else { "Off" }.to_string();
-        let mode = |v: &str, on: &str| Value::from(if v == "off" { on } else { "off" }.to_string());
+
         let m = &a.motion;
         match self.group {
             0 => {
@@ -120,18 +177,25 @@ impl Settings {
                 );
             }
             1 => {
-                for (name, key, v, on) in [
-                    ("Feed lift", "feed_lift", &m.feed_lift, "smooth"),
-                    ("Keypress", "keypress", &m.keypress, "rise"),
-                    ("Erase", "delete_mode", &m.delete_mode, "shatter"),
-                    ("Cursor", "cursor_motion", &m.cursor_motion, "ease"),
-                    ("Reduce motion", "reduce_motion", &m.reduce_motion, "on"),
+                for (name, key, v) in [
+                    ("Buffer lift", "feed_lift", &m.feed_lift),
+                    ("Keypress", "keypress", &m.keypress),
+                    (
+                        "Status bar",
+                        "status_bar_animation",
+                        &m.status_bar_animation,
+                    ),
+                    ("Erase", "delete_mode", &m.delete_mode),
+                    ("Cursor motion", "cursor_motion", &m.cursor_motion),
                 ] {
-                    add(name, v.clone(), Some(("motion", key, mode(v, on))));
+                    let list = choices(key);
+                    let pos = list.iter().position(|a| *a == v).unwrap_or(0);
+                    let next = (pos as i64 + dir).rem_euclid(list.len() as i64) as usize;
+                    add(name, v.clone(), Some(("motion", key, list[next].into())));
                 }
                 add(
                     "Smooth scrolling",
-                    flag(a.scroll.smooth),
+                    if a.scroll.smooth { "on" } else { "off" }.into(),
                     Some(("scroll", "smooth", (!a.scroll.smooth).into())),
                 );
                 add(
@@ -141,6 +205,17 @@ impl Settings {
                         "motion",
                         "duration",
                         (m.duration as i64 + 20 * dir).clamp(0, 600).into(),
+                    )),
+                );
+                let list = choices("reduce_motion");
+                let pos = list.iter().position(|v| *v == m.reduce_motion).unwrap_or(0);
+                add(
+                    "Reduce motion",
+                    m.reduce_motion.clone(),
+                    Some((
+                        "motion",
+                        "reduce_motion",
+                        list[(pos as i64 + dir).rem_euclid(list.len() as i64) as usize].into(),
                     )),
                 );
             }
@@ -277,7 +352,8 @@ impl AppState {
             self.settings_key(Keysym::Escape);
             return;
         }
-        let len = self.settings.as_ref().unwrap().options(self, 1).len();
+        let options = self.settings.as_ref().unwrap().options(self, 1);
+        let len = options.len();
         let s = self.settings.as_mut().unwrap();
         if y >= 50 && x < l.side {
             let group = ((y - 50) / nav_height(l.h)) as usize;
@@ -286,6 +362,44 @@ impl AppState {
                 s.index = 0;
             }
         } else if y >= 54 && x >= l.side {
+            if s.group == 1 && l.has_chips() {
+                for (i, row) in options.iter().enumerate() {
+                    if y < l.row_top(i) || y >= l.row_top(i + 1) {
+                        continue;
+                    }
+                    s.index = i;
+                    let Some((group, key, _)) = row.change.as_ref() else {
+                        break;
+                    };
+                    if *key == "duration" {
+                        let start = l.side + 155;
+                        let width = l.w - 90 - start;
+                        if x >= start && x <= start + width {
+                            let ms = ((x - start) * 30 + width / 2) / width * 20;
+                            s.failed = config_path().is_none_or(|path| {
+                                themes::write_setting(&path, group, key, i64::from(ms).into())
+                                    .is_err()
+                            });
+                        }
+                    } else if let Some(c) = l
+                        .chips(i, key)
+                        .iter()
+                        .find(|c| x >= c.x && x < c.x + c.width && y >= c.y && y < c.y + 22)
+                    {
+                        let value = if *key == "smooth" {
+                            Value::from(c.value == "on")
+                        } else {
+                            Value::from(c.value)
+                        };
+                        s.failed = config_path().is_none_or(|path| {
+                            themes::write_setting(&path, group, key, value).is_err()
+                        });
+                    }
+                    break;
+                }
+                self.invalidate_grid();
+                return;
+            }
             let i = ((y - 54) / 40) as usize;
             if i < l.rows && l.first + i < len {
                 s.index = l.first + i;

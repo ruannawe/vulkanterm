@@ -39,8 +39,19 @@ pub enum AtlasError {
     InvalidSize,
 }
 
+/// Packed in the high half of the four atlas coordinates by the Vulkan backend.
+/// Phase covers one entire animation in 0..=65535, independent of refresh rate.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct GlyphMotion {
+    pub mode: u8,
+    pub piece: u8,
+    pub phase: u16,
+    pub cell: u16,
+    pub pitch: u16,
+}
 #[derive(Debug, Clone, Copy)]
 pub struct Glyph {
+    pub motion: GlyphMotion,
     pub x: i32,
     pub y: i32,
     pub region: GlyphRegion,
@@ -89,6 +100,7 @@ impl Shelves {
 }
 
 pub struct Cell<'a> {
+    pub motion: GlyphMotion,
     pub text: &'a str,
     pub x: i32,
     pub y: i32,
@@ -137,6 +149,7 @@ impl TextBatch {
     pub fn rectangle(&mut self, x: i32, y: i32, width: u16, height: u16, tint: Option<[u8; 3]>) {
         self.revision.take();
         self.glyphs.push(Glyph {
+            motion: GlyphMotion::default(),
             x,
             y,
             tint,
@@ -324,6 +337,7 @@ impl TextEngine {
                     region
                 };
                 let placed = Glyph {
+                    motion: GlyphMotion::default(),
                     x: padding
                         .saturating_add(physical.x)
                         .saturating_add(region.bearing_x.into()),
@@ -343,6 +357,7 @@ impl TextEngine {
                             x: placed.x + cell.x,
                             y: placed.y + cell.y,
                             tint: cell.tint,
+                            motion: cell.motion,
                             ..placed
                         }));
                     }
