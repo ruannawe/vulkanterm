@@ -2,6 +2,8 @@
 
 A native Wayland terminal for Linux, written in Rust and rendered with Vulkan.
 
+![VulkanTerm on Wayland showing split panes, a search through the output of seq 100000, and a live theme preview](docs/visual/vulkanterm.gif)
+
 ## Features
 
 - **Terminal.** Run your shell with 10,000 lines of scrollback by default. Search with **Ctrl+Shift+F** or select text across wrapped lines.
