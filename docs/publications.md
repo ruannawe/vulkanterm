@@ -10,6 +10,7 @@ Cada linha registra uma publicação e seu link direto. Ao divulgar uma nova ver
 | Product Hunt | [VulkanTerm — A Vulkan-powered terminal for Linux on Wayland](https://www.producthunt.com/products/vulkanterm?launch=vulkanterm) | Agendado para 28/12/2026 às 05h01 de Brasília |
 | GitHub Releases | [VulkanTerm v0.1.0](https://github.com/ruannawe/vulkanterm/releases/tag/v0.1.0) | Publicado · 27/12/2026 |
 | GitHub Releases | [VulkanTerm v0.1.1](https://github.com/ruannawe/vulkanterm/releases/tag/v0.1.1) | Publicado · 27/12/2026 |
+| GitHub Releases | [VulkanTerm v0.1.2](https://github.com/ruannawe/vulkanterm/releases/tag/v0.1.2) | Publicado · 27/12/2026 |
 
 ## Acompanhamento
 

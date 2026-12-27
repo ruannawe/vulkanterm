@@ -10,12 +10,18 @@ VulkanTerm needs a **Wayland** desktop, a working Vulkan driver and a monospace 
 
 Download the [latest release](https://github.com/ruannawe/vulkanterm/releases/latest) for Linux x86-64. Save the package for your distribution in an empty folder, open a terminal there and run the corresponding command.
 
-| Distribution | Download v0.1.1 | Install |
+| Distribution | Download v0.1.2 | Install |
 |---|---|---|
-| Ubuntu 22.04 | [Debian package](https://github.com/ruannawe/vulkanterm/releases/download/v0.1.1/vulkanterm_0.1.1-3_amd64.deb) | `sudo apt install ./vulkanterm_0.1.1-3_amd64.deb` |
-| Arch Linux | [Arch package](https://github.com/ruannawe/vulkanterm/releases/download/v0.1.1/vulkanterm-0.1.1-3-x86_64.pkg.tar.zst) | `sudo pacman -U ./vulkanterm-0.1.1-3-x86_64.pkg.tar.zst` |
+| Ubuntu 22.04+, Debian 12+ | [.deb](https://github.com/ruannawe/vulkanterm/releases/download/v0.1.2/vulkanterm_0.1.2-4_amd64.deb) | `sudo apt install ./vulkanterm_0.1.2-4_amd64.deb` |
+| Fedora 43+ | [.rpm](https://github.com/ruannawe/vulkanterm/releases/download/v0.1.2/vulkanterm-0.1.2-4.x86_64.rpm) | `sudo dnf install ./vulkanterm-0.1.2-4.x86_64.rpm` |
+| openSUSE Leap 16, Tumbleweed | [.rpm](https://github.com/ruannawe/vulkanterm/releases/download/v0.1.2/vulkanterm-0.1.2-4.x86_64.rpm) | `sudo zypper install --allow-unsigned-rpm ./vulkanterm-0.1.2-4.x86_64.rpm` |
+| Arch Linux | [.pkg.tar.zst](https://github.com/ruannawe/vulkanterm/releases/download/v0.1.2/vulkanterm-0.1.2-4-x86_64.pkg.tar.zst) | `sudo pacman -U ./vulkanterm-0.1.2-4-x86_64.pkg.tar.zst` |
+| NixOS | None | `nix run github:ruannawe/vulkanterm` |
+| Other (glibc 2.35+) | [.tar.gz](https://github.com/ruannawe/vulkanterm/releases/download/v0.1.2/vulkanterm-0.1.2-4-linux-x86_64.tar.gz) | `sudo tar -xzf vulkanterm-0.1.2-4-linux-x86_64.tar.gz -C /usr/local --strip-components=1` |
 
-To verify the download before installing, save [SHA256SUMS](https://github.com/ruannawe/vulkanterm/releases/download/v0.1.1/SHA256SUMS) in the same folder and run `sha256sum --ignore-missing -c SHA256SUMS`. Debian has not been tested yet.
+NixOS needs [flakes enabled](https://wiki.nixos.org/wiki/Flakes). The `.tar.gz` needs the Wayland client library, libxkbcommon and the Vulkan loader from your distribution.
+
+To verify the download before installing, save [SHA256SUMS](https://github.com/ruannawe/vulkanterm/releases/download/v0.1.2/SHA256SUMS) in the same folder and run `sha256sum --ignore-missing -c SHA256SUMS`.
 
 Open **VulkanTerm** from the application menu or run `vulkanterm`. To update, install a newer build the same way. These packages do not add a software repository. See the [distribution plan](docs/packaging.md) for tested environments and planned update channels.
 
