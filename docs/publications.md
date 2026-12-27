@@ -11,6 +11,7 @@ Cada linha registra uma publicação e seu link direto. Ao divulgar uma nova ver
 | GitHub Releases | [VulkanTerm v0.1.0](https://github.com/ruannawe/vulkanterm/releases/tag/v0.1.0) | Publicado · 27/12/2026 |
 | GitHub Releases | [VulkanTerm v0.1.1](https://github.com/ruannawe/vulkanterm/releases/tag/v0.1.1) | Publicado · 27/12/2026 |
 | GitHub Releases | [VulkanTerm v0.1.2](https://github.com/ruannawe/vulkanterm/releases/tag/v0.1.2) | Publicado · 27/12/2026 |
+| GitHub Releases | [VulkanTerm v0.1.3](https://github.com/ruannawe/vulkanterm/releases/tag/v0.1.3) | Publicado · 27/12/2026 |
 
 ## Acompanhamento
 

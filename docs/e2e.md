@@ -13,6 +13,8 @@ VT_TEST_TUIS=1 VT_TEST_SHELLS=1 cargo test --locked --release -p vulkanterm --fe
 
 O primeiro comando usa Sway e wtype. O segundo usa Weston com suporte a headless, GL, desktop, kiosk, `--fake-seat` e `weston-screenshooter`, uma fonte monoespaçada e `getconf`. Os testes usam `/bin/sh`, `stty` e `seq`. O teste precisa de acesso a `/proc` e de drivers compatíveis. Confira o dispositivo selecionado em `app.log` antes de comparar máquinas.
 
+Com Nix, `nix-shell --run scripts/test.sh` executa a formatação, o Clippy, os testes unitários e os gráficos. Os cenários funcionais rodam em paralelo e o `wayland_vulkan`, que mede desempenho, roda sozinho no fim.
+
 A execução normal de `cargo test` dispensa o compositor. A opção `--features e2e` compila a instrumentação e `--ignored` seleciona os testes gráficos. Use `--test-threads=1` para evitar que o teste de redimensionamento interfira nas medidas de desempenho. Apenas o processo criado pelo teste recebe `VT_E2E_REDRAWS` para forçar os redesenhos.
 
 A suíte completa usa Git, Bash, Zsh, Fish, Nushell, wl-clipboard, vttest e as ferramentas dos cenários de [SSH](#ssh-e-terminfo) e [tela alternativa](#aplicativos-em-tela-alternativa). Para testar os plugins do Zsh, defina `VT_TEST_ZSH_HIGHLIGHT` e `VT_TEST_ZSH_AUTOSUGGESTIONS` com os caminhos dos arquivos `zsh-syntax-highlighting.zsh` e `zsh-autosuggestions.zsh`, respectivamente. As capturas e métricas do cenário principal ficam em `target/tmp/vulkanterm-e2e/`.
