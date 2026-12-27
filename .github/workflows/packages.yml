@@ -20,7 +20,7 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwayland-dev libxkbcommon-dev glslang-tools libvulkan1 desktop-file-utils dpkg-dev
+          sudo apt-get install -y libwayland-dev libxkbcommon-dev glslang-tools libvulkan1 desktop-file-utils dpkg-dev rpm
       - name: Build and test
         run: |
           desktop-file-validate packaging/vulkanterm.desktop
@@ -57,9 +57,15 @@ jobs:
             test ! -e /usr/bin/vulkanterm
             cp ./*.pkg.tar.zst /out/
           '
+      - name: Build the RPM and the archive
+        run: |
+          sh packaging/rpm.sh
+          sh packaging/tar.sh
+      - name: Test the packages on other distributions
+        run: sh packaging/test.sh
       - name: Generate checksums
         working-directory: target/packages
-        run: sha256sum -- *.deb *.pkg.tar.zst > SHA256SUMS
+        run: sha256sum -- *.deb *.pkg.tar.zst *.rpm *.tar.gz > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: vulkanterm-linux-x86_64

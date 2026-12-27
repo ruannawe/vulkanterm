@@ -26,6 +26,10 @@ jobs:
           sha256sum -c SHA256SUMS
           deb=(vulkanterm_"${version}"-*_amd64.deb)
           arch=(vulkanterm-"${version}"-*-x86_64.pkg.tar.zst)
-          test -f "${deb[0]}" && test -f "${arch[0]}" || exit 1
+          rpm=(vulkanterm-"${version}"-*.x86_64.rpm)
+          archive=(vulkanterm-"${version}"-*-linux-x86_64.tar.gz)
+          for file in "${deb[0]}" "${arch[0]}" "${rpm[0]}" "${archive[0]}"; do
+            test -f "$file" || { echo "Missing $file"; exit 1; }
+          done
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "VulkanTerm $GITHUB_REF_NAME" \
-            --notes-file "../docs/releases/$GITHUB_REF_NAME.md" "${deb[@]}" "${arch[@]}" SHA256SUMS
+            --notes-file "../docs/releases/$GITHUB_REF_NAME.md" "${deb[@]}" "${arch[@]}" "${rpm[@]}" "${archive[@]}" SHA256SUMS

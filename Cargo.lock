@@ -1112,7 +1112,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vt-atlas"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "cosmic-text",
  "thiserror 2.0.24",
@@ -1120,7 +1120,7 @@ dependencies = [
 
 [[package]]
 name = "vt-gpu"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "ash",
  "thiserror 2.0.24",
@@ -1130,7 +1130,7 @@ dependencies = [
 
 [[package]]
 name = "vt-shell"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "nix",
  "portable-pty",
@@ -1141,7 +1141,7 @@ dependencies = [
 
 [[package]]
 name = "vt-ui"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "thiserror 2.0.24",
 ]
@@ -1167,7 +1167,7 @@ dependencies = [
 
 [[package]]
 name = "vulkanterm"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "nix",
  "png",
