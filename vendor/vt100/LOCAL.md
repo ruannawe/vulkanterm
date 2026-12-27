@@ -18,4 +18,8 @@ DECSET and DECRST 2026 notify the host through Callbacks::synchronized_output. R
 
 RIS calls Callbacks::hard_reset to clear both Kitty keyboard stacks in vt-shell. DECSTR preserves them. Private CSI u sequences use the existing unhandled_csi callback.
 
+Screen::text writes characters of width 1 or 2 through Row::put when they fit on the line and do not split a wide character. Everything else takes the upstream path in Screen::text_slow. Both must leave the same grid. Scrolling reuses the evicted history row instead of allocating one.
+
+Row::resize clears a wide character cut by the new width. Reflow reads the width of each history row, since a resize with an active scroll region keeps the old one.
+
 Bash and Zsh integration emit OSC 133;B;k=s at the end of PS2. Screen::mark_continuation stores the input column without creating another prompt or command block. Selection across rows skips the secondary prompt while retaining the shell input's indentation. Reflow retains the boundary when it fits the new width.

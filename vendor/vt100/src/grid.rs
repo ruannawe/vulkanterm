@@ -210,6 +210,26 @@ impl Grid {
             .unwrap()
     }
 
+    /// Write a character that fits on the current line. See `Row::put`.
+    #[inline(always)]
+    pub fn put(
+        &mut self,
+        c: char,
+        wide: bool,
+        attrs: &crate::attrs::Attrs,
+        link: Option<&std::sync::Arc<str>>,
+    ) -> bool {
+        let Pos { row, col } = self.pos;
+        let written = self
+            .rows
+            .get_mut(usize::from(row))
+            .is_some_and(|row| row.put(col, c, wide, attrs, link));
+        if written {
+            self.pos.col = col + if wide { 2 } else { 1 };
+        }
+        written
+    }
+
     pub fn visible_cell(&self, pos: Pos) -> Option<&crate::Cell> {
         self.visible_row(pos.row).and_then(|r| r.get(pos.col))
     }
@@ -596,15 +616,24 @@ impl Grid {
 
     pub fn scroll_up(&mut self, count: u16) {
         for _ in 0..(count.min(self.size.rows - self.scroll_top)) {
-            self.rows
-                .insert(usize::from(self.scroll_bottom) + 1, self.new_row());
-            let removed = self.rows.remove(usize::from(self.scroll_top));
+            let bottom = usize::from(self.scroll_bottom);
+            self.rows[usize::from(self.scroll_top)..=bottom].rotate_left(1);
             if !self.scroll_region_active() { self.shifted = self.shifted.wrapping_add(1); }
-            if self.scrollback_len > 0 && !self.scroll_region_active() {
-                self.scrollback.push_back(removed);
-                while self.scrollback.len() > self.scrollback_len {
-                    self.scrollback.pop_front();
+            if self.scrollback_len == 0 || self.scroll_region_active() {
+                // The row that left the screen is discarded, so blank it for reuse.
+                self.rows[bottom].clear(crate::attrs::Attrs::default());
+            } else {
+                // With a full history, reuse the row that is about to be evicted.
+                let mut spare = None;
+                while self.scrollback.len() >= self.scrollback_len {
+                    spare = self.scrollback.pop_front();
                 }
+                let blank = spare.map_or_else(
+                    || self.new_row(),
+                    |row| row.recycle(self.size.cols),
+                );
+                let removed = std::mem::replace(&mut self.rows[bottom], blank);
+                self.scrollback.push_back(removed);
                 if self.scrollback_offset > 0 {
                     self.scrollback_offset =
                         self.scrollback.len().min(self.scrollback_offset + 1);

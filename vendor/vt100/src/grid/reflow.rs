@@ -92,7 +92,8 @@ impl Grid {
                 next.input = row.input.filter(|&c| c < size.cols);
                 next.result = row.result;
             }
-            let mut len = self.size.cols;
+            // History keeps its old width after a resize that did not reflow.
+            let mut len = row.cols();
             while len > 0 && row.get(len - 1) == Some(&blank) {
                 len -= 1;
             }

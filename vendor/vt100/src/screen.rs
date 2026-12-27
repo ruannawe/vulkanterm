@@ -893,6 +893,30 @@ impl Screen {
 
 impl Screen {
     pub(crate) fn text(&mut self, c: char) {
+        // Most characters fit on the line and replace cells of the same shape.
+        let width = match c {
+            // Blocks where every character has the same width. The rest use the table.
+            ' '..='~' | '\u{c0}'..='\u{2ff}' | '\u{2500}'..='\u{259f}' => Some(1),
+            '\u{3041}'..='\u{3096}' | '\u{30a1}'..='\u{30fa}' | '\u{4e00}'..='\u{9fff}'
+            | '\u{ac00}'..='\u{d7a3}' => Some(2),
+            _ => c.width(),
+        };
+        if let Some(width @ (1 | 2)) = width {
+            let grid = if self.modes & MODE_ALTERNATE_SCREEN == 0 {
+                &mut self.grid
+            } else {
+                &mut self.alternate_grid
+            };
+            if grid.put(c, width == 2, &self.attrs, self.link.as_ref()) {
+                return;
+            }
+        }
+        self.text_slow(c);
+    }
+
+    // Wrapping, combining characters and writes that split a wide character.
+    #[cold]
+    fn text_slow(&mut self, c: char) {
         let pos = self.grid().pos();
         let size = self.grid().size();
         let attrs = self.attrs;
@@ -902,11 +926,8 @@ impl Screen {
             // don't even try to draw control characters
             return;
         }
-        let width = width
-            .unwrap_or(1)
-            .try_into()
-            // width() can only return 0, 1, or 2
-            .unwrap();
+        // The grid stores at most two cells per character. U+17D8 reports three.
+        let width = width.unwrap_or(1).min(2) as u16;
 
         // A wide glyph may wrap one column early. The unused last cell
         // is padding, not a hard line break in the copied or reflowed text.

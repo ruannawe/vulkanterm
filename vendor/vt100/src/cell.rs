@@ -8,7 +8,7 @@ const IS_WIDE_CONTINUATION: u8 = 0b0100_0000;
 const LEN_BITS: u8 = 0b0001_1111;
 
 /// Represents a single terminal cell.
-#[derive(Clone, Debug, Eq)]
+#[derive(Clone, Copy, Debug, Eq)]
 pub struct Cell {
     contents: [u8; CONTENT_BYTES],
     len: u8,
@@ -50,6 +50,26 @@ impl Cell {
         // have to look at the first character
         self.set_wide(c.width().unwrap_or(1) > 1);
         self.attrs = a;
+    }
+
+    /// Like `set`, for callers that already know the width of `c`.
+    #[inline(always)]
+    pub(crate) fn set_with_width(&mut self, c: char, wide: bool, a: &crate::attrs::Attrs) {
+        let len = if c.is_ascii() {
+            self.contents[0] = c as u8;
+            1
+        } else {
+            // a character takes at most four bytes
+            c.encode_utf8(&mut self.contents).len() as u8
+        };
+        self.len = if wide { len | IS_WIDE } else { len };
+        self.attrs = *a;
+    }
+
+    /// Whether this is a complete character, not half of a wide one.
+    #[inline(always)]
+    pub(crate) fn is_single(&self) -> bool {
+        self.len & (IS_WIDE | IS_WIDE_CONTINUATION) == 0
     }
 
     pub(crate) fn append(&mut self, c: char) {

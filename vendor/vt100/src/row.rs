@@ -22,7 +22,7 @@ impl Row {
         }
     }
 
-    fn cols(&self) -> u16 {
+    pub(crate) fn cols(&self) -> u16 {
         self.cells
             .len()
             .try_into()
@@ -35,10 +35,59 @@ impl Row {
         self.input = None;
         self.result = None;
         self.links.clear();
-        for cell in &mut self.cells {
-            cell.clear(attrs);
-        }
+        let mut blank = crate::Cell::new();
+        blank.clear(attrs);
+        self.cells.fill(blank);
         self.wrapped = false;
+    }
+
+    /// Turn a discarded row into a blank one, keeping its allocation.
+    pub fn recycle(mut self, cols: u16) -> Self {
+        if self.cells.len() != usize::from(cols) {
+            return Self::new(cols);
+        }
+        self.clear(crate::attrs::Attrs::default());
+        self
+    }
+
+    /// Write a character of width 1 or 2 when it does not split a wide character.
+    /// Returns false, changing nothing, if the caller has to handle such a split.
+    #[inline(always)]
+    pub fn put(
+        &mut self,
+        col: u16,
+        c: char,
+        wide: bool,
+        attrs: &crate::attrs::Attrs,
+        link: Option<&std::sync::Arc<str>>,
+    ) -> bool {
+        let i = usize::from(col);
+        if wide {
+            let Some([cell, next]) = self.cells.get_mut(i..i + 2) else {
+                return false;
+            };
+            if cell.is_wide_continuation() || next.is_wide() {
+                return false;
+            }
+            cell.set_with_width(c, true, attrs);
+            next.clear(crate::attrs::Attrs::default());
+            next.set_wide_continuation(true);
+        } else {
+            let Some(cell) = self.cells.get_mut(i) else {
+                return false;
+            };
+            if !cell.is_single() {
+                return false;
+            }
+            cell.set_with_width(c, false, attrs);
+        }
+        if !self.links.is_empty() {
+            self.links.retain(|(c, _)| *c != col);
+        }
+        if let Some(url) = link {
+            self.links.push((col, url.clone()));
+        }
+        true
     }
 
     fn cells(&self) -> impl Iterator<Item = &crate::Cell> {
@@ -89,6 +138,10 @@ impl Row {
         self.links.retain(|(c,_)|*c<len);
         self.cells.resize(usize::from(len), cell);
         self.wrapped = false;
+        // Narrowing can cut a wide character in half.
+        if let Some(last) = self.cells.last_mut().filter(|c| c.is_wide()) {
+            last.clear(*last.attrs());
+        }
     }
 
     pub fn wrap(&mut self, wrap: bool) {
@@ -100,7 +153,9 @@ impl Row {
     }
 
     pub fn clear_wide(&mut self, col: u16) {
-        self.links.retain(|(c,_)|*c!=col);
+        if !self.links.is_empty() {
+            self.links.retain(|(c,_)|*c!=col);
+        }
         let cell = &self.cells[usize::from(col)];
         let other = if cell.is_wide() {
             &mut self.cells[usize::from(col + 1)]

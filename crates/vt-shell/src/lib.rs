@@ -568,6 +568,76 @@ mod tests {
         assert_eq!(marks, [Some((0, 3)), Some((0, 8))]);
     }
     #[test]
+    fn narrowing_a_full_screen_program_does_not_split_a_wide_character() {
+        let mut p = vt100::Parser::new(2, 7, 5);
+        p.process("\x1b[?1049h\x1b[1;1H~漢".as_bytes());
+        p.screen_mut().reflow(6, 2, &mut []);
+        assert!(!p.screen().cell(0, 1).unwrap().is_wide());
+        p.process(b"\x1b[1;2HQ");
+        assert_eq!(p.screen().contents(), "~Q");
+    }
+
+    #[test]
+    fn history_survives_a_resize_inside_a_scroll_region() {
+        let mut p = vt100::Parser::new(3, 5, 10);
+        p.process(b"one\r\ntwo\r\nthree\r\nfour\r\nfive\x1b[1;2r");
+        p.screen_mut().reflow(3, 9, &mut []);
+        p.process(b"\x1b[r");
+        p.screen_mut().reflow(3, 7, &mut []);
+        p.screen_mut().set_scrollback(usize::MAX);
+        assert!(p.screen().contents().starts_with("one\ntwo\nthree"));
+    }
+
+    #[test]
+    fn every_character_advances_by_its_width() {
+        use unicode_width::UnicodeWidthChar;
+        let mut p = vt100::Parser::new(1, 4, 0);
+        for c in ('\u{a0}'..=char::MAX).filter(|&c| c != '\u{fffd}') {
+            p.process(b"\rx");
+            p.process(c.encode_utf8(&mut [0; 4]).as_bytes());
+            let width = c.width().unwrap_or(1).min(2) as u16;
+            assert_eq!(p.screen().cursor_position(), (0, 1 + width), "{c:?}");
+            if width > 0 {
+                let cell = p.screen().cell(0, 1).unwrap();
+                assert_eq!(cell.contents(), c.encode_utf8(&mut [0; 4]));
+                assert_eq!(cell.is_wide(), width == 2);
+            }
+        }
+    }
+
+    #[test]
+    fn overwriting_half_of_a_wide_character_removes_the_other_half() {
+        let mut p = vt100::Parser::new(1, 6, 0);
+        for (input, expected) in [
+            ("漢字\x1b[1;2Ha", " a字"),
+            ("\x1b[2J\x1b[H漢字\x1b[1;1Ha", "a 字"),
+            ("\x1b[2J\x1b[H漢字\x1b[1;2H界", " 界"),
+            ("\x1b[2J\x1b[H漢字\x1b[1;1H界", "界字"),
+            ("\x1b[2J\x1b[Hé\u{301}ab\x1b[1;1Hz", "zab"),
+        ] {
+            p.process(input.as_bytes());
+            assert_eq!(p.screen().contents(), expected, "{input:?}");
+        }
+    }
+
+    #[test]
+    fn recycled_history_rows_start_blank() {
+        let mut p = vt100::Parser::new(2, 8, 2);
+        p.process(b"\x1b[41m\x1b]8;;http://a\x07link\x1b]8;;\x07\x1b[m");
+        for _ in 0..8 {
+            p.process(b"\r\n");
+        }
+        for offset in 0..=2 {
+            p.screen_mut().set_scrollback(offset);
+            for (row, col) in (0..2).flat_map(|r| (0..8).map(move |c| (r, c))) {
+                let cell = p.screen().cell(row, col).unwrap();
+                assert!(!cell.has_contents() && cell.bgcolor() == vt100::Color::Default);
+                assert_eq!(p.screen().hyperlink(row, col), None);
+            }
+        }
+    }
+
+    #[test]
     fn a_single_row_pane_wraps_into_history() {
         for limit in [0, 10] {
             let mut p = vt100::Parser::new(3, 20, limit);
