@@ -4,9 +4,22 @@ O teste em `crates/vt-app/tests/e2e.rs` executa o binário real com uma saída v
 
 ## Execução
 
-Use o comando do [README](../README.md#test). Fora do Nix, instale também Weston com suporte a headless, GL, desktop, kiosk, `--fake-seat` e `weston-screenshooter`, uma fonte monoespaçada e `getconf`. Os testes usam `/bin/sh`, `stty` e `seq`. O teste precisa de acesso a `/proc` e de drivers compatíveis. Confira o dispositivo selecionado em `app.log` antes de comparar máquinas.
+Para os testes sem interface gráfica, use o comando do [README](../README.md#test). Para os testes gráficos, execute os comandos abaixo na raiz do repositório após instalar as dependências.
+
+```sh
+cargo test --locked --release -p vulkanterm --test ime -- --ignored
+VT_TEST_TUIS=1 VT_TEST_SHELLS=1 cargo test --locked --release -p vulkanterm --features e2e --test e2e -- --ignored --nocapture --test-threads=1
+```
+
+O primeiro comando usa Sway e wtype. O segundo usa Weston com suporte a headless, GL, desktop, kiosk, `--fake-seat` e `weston-screenshooter`, uma fonte monoespaçada e `getconf`. Os testes usam `/bin/sh`, `stty` e `seq`. O teste precisa de acesso a `/proc` e de drivers compatíveis. Confira o dispositivo selecionado em `app.log` antes de comparar máquinas.
 
 A execução normal de `cargo test` dispensa o compositor. A opção `--features e2e` compila a instrumentação e `--ignored` seleciona os testes gráficos. Use `--test-threads=1` para evitar que o teste de redimensionamento interfira nas medidas de desempenho. Apenas o processo criado pelo teste recebe `VT_E2E_REDRAWS` para forçar os redesenhos.
+
+A suíte completa usa Git, Bash, Zsh, Fish, Nushell, wl-clipboard, vttest e as ferramentas dos cenários de [SSH](#ssh-e-terminfo) e [tela alternativa](#aplicativos-em-tela-alternativa). Para testar os plugins do Zsh, defina `VT_TEST_ZSH_HIGHLIGHT` e `VT_TEST_ZSH_AUTOSUGGESTIONS` com os caminhos dos arquivos `zsh-syntax-highlighting.zsh` e `zsh-autosuggestions.zsh`, respectivamente. As capturas e métricas do cenário principal ficam em `target/tmp/vulkanterm-e2e/`.
+
+### Ambiente opcional com Nix
+
+Se você usa Nix, execute `nix-shell` na raiz do repositório antes dos comandos do README ou deste guia. O [shell.nix](../shell.nix) disponibiliza as ferramentas, configura as bibliotecas de execução e define os caminhos dos plugins do Zsh. O driver Vulkan e as fontes vêm do sistema.
 
 ## Migração das preferências
 
@@ -14,7 +27,7 @@ O cenário `wayland_vulkan` começa com `config.toml`, troca esse arquivo por gr
 
 ## Composição de texto no Wayland
 
-Execute `nix-shell --run 'cargo test --locked --release -p vulkanterm --test ime -- --ignored --nocapture'`. O [teste em Rust](../crates/vt-app/tests/ime.rs) abre o Sway sem monitor físico com GLES2, diretório de execução privado e teclado virtual via wtype. Um método de entrada de teste usa `input-method-v2` para conversar com o VulkanTerm por meio do compositor e de `text-input-v3`. A aplicação roda sem instrumentação.
+Execute `cargo test --locked --release -p vulkanterm --test ime -- --ignored --nocapture`. O [teste em Rust](../crates/vt-app/tests/ime.rs) abre o Sway sem monitor físico com GLES2, diretório de execução privado e teclado virtual via wtype. Um método de entrada de teste usa `input-method-v2` para conversar com o VulkanTerm por meio do compositor e de `text-input-v3`. A aplicação roda sem instrumentação.
 
 O cenário inicia uma composição no terminal e muda o foco antes de confirmar. Na busca, na paleta e na renomeação, confere que a prévia de `に` deixa o campo vazio, confirma `ação` e substitui os três bytes finais por `úcar`. Ao voltar ao shell, combina uma confirmação em português e japonês com teclas mortas de til e acento agudo. O arquivo gravado pelo shell deve conter exatamente `ação日本ãé`.
 
@@ -28,7 +41,7 @@ Os testes unitários cobrem as opções 1, 4 e 16 do MetalTerm, a identidade fí
 
 ## Layouts e seleção
 
-Execute `nix-shell --run 'cargo test --locked --release -p vulkanterm --features e2e --test e2e -- --ignored --test-threads=1 keyboard_layouts selection_gestures'`. Os dois cenários usam o Weston e uma PTY em modo bruto.
+Execute `cargo test --locked --release -p vulkanterm --features e2e --test e2e -- --ignored --test-threads=1 keyboard_layouts selection_gestures`. Os dois cenários usam o Weston e uma PTY em modo bruto.
 
 - `keyboard_layouts` injeta eventos com símbolos obtidos de mapas XKB russos e brasileiros. Com Ctrl, as posições de C, D e [ produzem os bytes 3, 4 e 27. Sem Ctrl, a sessão recebe `с` e `ç` em UTF-8. O teclado é simulado.
 - `selection_gestures` testa o arraste por palavras e linhas, a direção da seleção, Shift+seta e Shift+clique. Na entrada fixa, um clique triplo seleciona o comando sem o prompt. Shift+esquerda envia a seta normal à PTY em modo de aplicação. O programa move o cursor duas colunas e a seleção deve conter os dois caracteres percorridos.
@@ -36,7 +49,7 @@ Execute `nix-shell --run 'cargo test --locked --release -p vulkanterm --features
 
 ## Sugestões de histórico
 
-Execute `nix-shell --run 'cargo test --locked --release -p vulkanterm --features e2e --test e2e -- history_suggestions --ignored --nocapture'`. O Weston abre sessões isoladas de Bash e Zsh com um HISTFILE temporário. O cenário confere a preferência pelo comando mais recente, a aceitação de texto acentuado com →, a execução somente após Enter e o descarte de uma sugestão ignorada. Um novo comando da sessão deve ficar disponível no próximo prompt. As sessões adicionais usam uma macro Readline e o plugin real `zsh-autosuggestions`, fornecido por `VT_TEST_ZSH_AUTOSUGGESTIONS` no ambiente Nix de testes.
+Execute `cargo test --locked --release -p vulkanterm --features e2e --test e2e -- history_suggestions --ignored --nocapture`. O Weston abre sessões isoladas de Bash e Zsh com um HISTFILE temporário. O cenário confere a preferência pelo comando mais recente, a aceitação de texto acentuado com →, a execução somente após Enter e o descarte de uma sugestão ignorada. Um novo comando da sessão deve ficar disponível no próximo prompt. As sessões adicionais usam uma macro Readline e o plugin real `zsh-autosuggestions`.
 
 A cada prompt, o shell envia a saída de `fc -lr -256` a um descritor de memória por sessão via `/proc`. A busca por prefixo ocorre em memória. Se o acesso ao descritor falhar ou a captura superar 256 KiB, o terminal segue sem sugestões próprias. A integração não altera as opções de persistência do shell.
 
@@ -44,7 +57,7 @@ O cenário também verifica que `git st` prioriza `git stash list` quando o coma
 
 ## Recarga do Zsh
 
-Execute `nix-shell --run 'cargo test --locked --release -p vulkanterm --features e2e --test e2e -- zsh_reload --ignored --nocapture'`. O ambiente Nix fornece o plugin real por `VT_TEST_ZSH_HIGHLIGHT`. O teste usa um diretório pessoal temporário no Weston.
+Execute `cargo test --locked --release -p vulkanterm --features e2e --test e2e -- zsh_reload --ignored --nocapture`. O teste usa um diretório pessoal temporário no Weston.
 
 O cenário carrega três vezes um `.zshrc` com `zsh-syntax-highlighting` e um tema que redefine `PROMPT`, `precmd_functions` e `preexec_functions`. Após cada recarga, o shell executa `false`. O teste verifica o código de saída 1 e três comandos concluídos. Ele também confere a cor de `printf` nas células, o texto do tema, a posição do cursor, a entrada fixa, a sugestão do histórico e a execução de um comando com acentos. Em seguida, abre e cancela uma continuação.
 
@@ -52,13 +65,13 @@ Uma quarta recarga com `. ~/.zshrc` define uma macro ZLE para →. O teste confi
 
 ## Histórico compartilhado
 
-Execute `nix-shell --run 'cargo test --locked --release -p vulkanterm --features e2e --test e2e -- shared_history --ignored --nocapture'`. O cenário inicia duas instâncias do VulkanTerm com diretórios pessoais separados e um arquivo de histórico temporário comum. O Zsh usa `SHARE_HISTORY`. No Bash, a configuração de teste grava e importa o histórico pelo `PROMPT_COMMAND`. O VulkanTerm respeita a decisão de cada shell sobre quando compartilhar comandos.
+Execute `cargo test --locked --release -p vulkanterm --features e2e --test e2e -- shared_history --ignored --nocapture`. O cenário inicia duas instâncias do VulkanTerm com diretórios pessoais separados e um arquivo de histórico temporário comum. O Zsh usa `SHARE_HISTORY`. No Bash, a configuração de teste grava e importa o histórico pelo `PROMPT_COMMAND`. O VulkanTerm respeita a decisão de cada shell sobre quando compartilhar comandos.
 
 As duas sessões precisam sugerir o comando recebido da outra após atualizar o prompt. Ao fechar as sessões, o teste confirma que cada comando aparece exatamente uma vez no arquivo.
 
 ## Comandos multilinha
 
-Execute `nix-shell --run 'cargo test --locked --release -p vulkanterm --features e2e --test e2e -- multiline_input --ignored --nocapture'`. O cenário abre sessões Bash e Zsh com arquivos de inicialização temporários no Weston. As aspas abertas provocam o prompt secundário. O teste corrige a segunda linha com Backspace, confere que a grade mantém o cursor e seleciona as duas linhas com o mouse. O `wl-paste` lê a área de transferência do compositor isolado. O texto deve preservar a quebra e dois espaços de recuo, sem incluir o prompt secundário. O teste compara o conteúdo gravado por `printf` e verifica a volta da entrada fixa após execução e após Ctrl+C.
+Execute `cargo test --locked --release -p vulkanterm --features e2e --test e2e -- multiline_input --ignored --nocapture`. O cenário abre sessões Bash e Zsh com arquivos de inicialização temporários no Weston. As aspas abertas provocam o prompt secundário. O teste corrige a segunda linha com Backspace, confere que a grade mantém o cursor e seleciona as duas linhas com o mouse. O `wl-paste` lê a área de transferência do compositor isolado. O texto deve preservar a quebra e dois espaços de recuo, sem incluir o prompt secundário. O teste compara o conteúdo gravado por `printf` e verifica a volta da entrada fixa após execução e após Ctrl+C.
 
 A integração identifica continuações com uma marca invisível no PS2. Um shell que substitua esse prompt após a inicialização pode remover a marca. O teste não cobre editores que recebem um bloco colado de uma só vez.
 
@@ -68,17 +81,17 @@ O cenário `resize_during_output` usa o Weston em modo desktop. O aplicativo com
 
 A saída contém 10 mil linhas numeradas com um caractere de largura dupla, em dez lotes. A última linha de cada lote fica incompleta até o aplicativo apresentar o novo tamanho. O teste compara `stty size` com a grade após cada transição e exige o tamanho original a cada restauração. No fim, verifica todas as linhas lógicas em ordem, o texto selecionado, a posição de leitura e o cursor. Os registros ficam em `target/tmp/vulkanterm-resize/`.
 
-Para repetir só esse cenário, execute `nix-shell --run 'cargo test --release -p vulkanterm --features e2e --test e2e -- resize_during_output --ignored --nocapture'`. A suíte Rust também varia a largura da grade de 18 a 64 colunas e de volta a 18 durante a recepção de UTF-8 fragmentado. O arrasto manual das bordas no Hyprland permanece fora do teste.
+Para repetir só esse cenário, execute `cargo test --release -p vulkanterm --features e2e --test e2e -- resize_during_output --ignored --nocapture`. A suíte Rust também varia a largura da grade de 18 a 64 colunas e de volta a 18 durante a recepção de UTF-8 fragmentado. O arrasto manual das bordas no Hyprland permanece fora do teste.
 
 ## Controle do cursor com vttest
 
-Execute `nix-shell --run 'cargo test --locked --release -p vulkanterm --features e2e --test e2e -- vttest_reports_and_cursor --ignored --nocapture'`. O teste abre o VulkanTerm no Weston e conduz os menus 1, 6.3 e 6.4 do `vttest`. As grades enviadas para renderização ficam em `target/tmp/vulkanterm-vttest/frames.log`.
+Execute `cargo test --locked --release -p vulkanterm --features e2e --test e2e -- vttest_reports_and_cursor --ignored --nocapture`. O teste abre o VulkanTerm no Weston e conduz os menus 1, 6.3 e 6.4 do `vttest`. As grades enviadas para renderização ficam em `target/tmp/vulkanterm-vttest/frames.log`.
 
 Com a margem superior na linha 4 e a origem relativa ativa, a consulta de posição agora retorna linha 5 para o cursor na linha física 8. O teste também verifica o estado do terminal, os atributos primários, as bordas de asteriscos e sinais de mais, o quadro de letras E, a quebra automática e o posicionamento com zeros à esquerda. As duas passagens usam 80 colunas e 24 linhas. A alternância para 132 colunas fica fora deste cenário.
 
 ## Saída sincronizada
 
-Execute `nix-shell --run 'cargo test --locked --release -p vulkanterm --features e2e --test e2e -- synchronized_output --ignored --nocapture'`. O cenário usa o Weston com animações desativadas. Um programa na PTY muda texto e fundo entre `CSI ? 2026 h` e `CSI ? 2026 l`. A cada quadro enviado ao Vulkan, o teste compara a grade e a cor usadas para apresentação com o estado anterior. Durante o bloco, o programa consulta o modo e a posição do cursor. As respostas devem refletir o estado novo. Ao fechar o bloco, a grade apresenta o texto final.
+Execute `cargo test --locked --release -p vulkanterm --features e2e --test e2e -- synchronized_output --ignored --nocapture`. O cenário usa o Weston com animações desativadas. Um programa na PTY muda texto e fundo entre `CSI ? 2026 h` e `CSI ? 2026 l`. A cada quadro enviado ao Vulkan, o teste compara a grade e a cor usadas para apresentação com o estado anterior. Durante o bloco, o programa consulta o modo e a posição do cursor. As respostas devem refletir o estado novo. Ao fechar o bloco, a grade apresenta o texto final.
 
 Na segunda passagem, o programa deixa o bloco aberto e espera. O terminal deve apresentar o conteúdo após o prazo de 150 ms sem depender de novos bytes. A consulta seguinte deve indicar que o modo foi desativado. O tempo registrado inclui a leitura da PTY, o agendamento e a apresentação. Os registros ficam em `target/tmp/vulkanterm-sync/frames.log`.
 
@@ -92,7 +105,7 @@ Os [testes do parser](../crates/vt-shell/src/colors.rs) cobrem consultas fragmen
 
 ## SSH e terminfo
 
-Execute `nix-shell --run 'cargo test --locked --release -p vulkanterm --features e2e --test e2e -- ssh_terminfo --ignored --nocapture'` como usuário comum. O teste requer OpenSSH, ncurses, Bubblewrap e suporte a namespaces de usuário sem privilégios.
+Execute `cargo test --locked --release -p vulkanterm --features e2e --test e2e -- ssh_terminfo --ignored --nocapture` como usuário comum. O teste requer OpenSSH, ncurses, Bubblewrap e suporte a namespaces de usuário sem privilégios.
 
 O [cenário](../crates/vt-app/tests/e2e.rs) inicia o VulkanTerm no Weston. O [script](../crates/vt-app/tests/e2e/ssh.sh) gera chaves temporárias de cliente e servidor, fixa a chave do servidor em um arquivo próprio e liga o cliente ao `sshd -i` por um canal local, sem porta de escuta. A sessão usa a conta local e um comando fixo de teste. O cliente dispensa o agente e a configuração SSH pessoal.
 
@@ -103,7 +116,7 @@ O [cenário](../crates/vt-app/tests/e2e.rs) inicia o VulkanTerm no Weston. O [sc
 
 ## Aplicativos em tela alternativa
 
-Com `VT_TEST_TUIS=1`, a suíte também exige `less`, `vim`, `tmux` e terminfo para `xterm-256color`. O ambiente Nix inclui os três programas. O teste usa arquivos temporários e um socket exclusivo para o tmux.
+Com `VT_TEST_TUIS=1`, a suíte também exige `less`, `vim`, `tmux` e terminfo para `xterm-256color`. O teste usa arquivos temporários e um socket exclusivo para o tmux.
 
 - No less, verifica a primeira linha após rolar três linhas para baixo e voltar com a roda.
 - No Vim, entra em modo de inserção, move o cursor com a seta esquerda, insere um caractere, salva e confere o arquivo.
@@ -121,7 +134,7 @@ Com `VT_TEST_TUIS=1`, a suíte também exige `less`, `vim`, `tmux` e terminfo pa
 7. Dois salvamentos atômicos exercitam a rejeição de 50.001 linhas e a aceitação de 50.000. O teste arrasta a seleção para trás por 46 linhas numeradas, confere o conteúdo com as duas pontas fora da tela e novamente ao voltar ao fim. Reduz a largura do PTY pela metade, restaura a largura inicial, confere o texto em cada etapa e solicita a cópia. Ctrl+Shift+J revela a seleção fora da tela e Ctrl+Shift+A inclui o início e o fim da sequência sem mudar a posição. Depois volta mais de 9.900 linhas, retorna ao fim, busca 5432 no histórico, clica em Aa e Esc e aciona **Scroll to bottom** por clique na paleta filtrada.
 8. O cenário abre uma segunda aba pelo botão +, confere o sublinhado âmbar, divide em dois eixos, arrasta um separador, equaliza e cancela o fechamento. `stty size` precisa indicar 10 × 42, 22 × 42 e 22 × 85 conforme os painéis terminam. O teste volta à aba inicial e verifica a saída anterior.
 9. O PTY recebe uma demonstração ANSI via `printf`. O teste verifica fundo, controles e divisor do rodapé. Além do modo negociado com o Weston, simula as duas disposições do cabeçalho e verifica por pixels o tamanho da engrenagem e a posição do botão de fechar. As capturas mostram apenas a superfície do aplicativo. O teste verifica o destaque de Split Right no menu de contexto e o fechamento por Esc. Ao final, usa as setas e Enter para limpar o histórico. O teste restaura o modo negociado, abre a paleta pelo botão de reticências e verifica a faixa da ação selecionada. A paleta abre a prévia de temas. O teste confere os pixels do tema claro, salva a escolha, lê o arquivo e verifica se o limite de histórico foi preservado. Verifica o destino OSC 8 ao mover o ponteiro com Ctrl sem abrir aplicativos externos. Depois força 50.050 linhas, verifica o limite real de 50.000, desativa o histórico e repete a carga.
-10. Com `VT_TEST_SHELLS=1`, o teste cria uma aba por shell (Bash, Zsh, Fish e Nushell), espera o diretório anunciado por OSC 7, envia um comando e espera a conclusão por OSC 133. No Bash, entra e sai de um repositório Git temporário, verificando a branch, um arquivo novo e a remoção dos indicadores. É necessário ter Git no PATH. Os quatro shells estão no `shell.nix`. Sem a variável, só essa etapa é omitida.
+10. Com `VT_TEST_SHELLS=1`, o teste cria uma aba por shell (Bash, Zsh, Fish e Nushell), espera o diretório anunciado por OSC 7, envia um comando e espera a conclusão por OSC 133. No Bash, entra e sai de um repositório Git temporário, verificando a branch, um arquivo novo e a remoção dos indicadores. É necessário ter Git no PATH. Sem a variável, só essa etapa é omitida.
 11. No Bash integrado, a entrada fixa recebe texto pelo PTY. Durante a digitação e o Backspace, o teste exige que a posição desenhada do cursor coincida com a célula indicada pelo PTY em cada quadro. No Ctrl+W, exige a desaceleração e o alinhamento final. O teste verifica a linha superior da entrada, captura o Backspace durante a animação e confere a região apagada e a posição final do cursor após Ctrl+W. Depois percorre o histórico e verifica a linha da entrada fixa. A suíte também cria três painéis Bash, executa uma saída de texto, uma falha e um comando de 1,1 s e confere os seis divisores da entrada e do rodapé.
 12. A engrenagem abre as preferências. O teste navega até **Motion** e desliga o efeito de exclusão. A asserção lê o TOML temporário após a gravação.
 13. O teste habilita o cursor animado por 100 ms e aguarda a estabilização dos callbacks. Com `close_on_exit = false`, o processo precisa permanecer aberto após `exit`. O atalho de fechamento com confirmação encerra o processo.
@@ -170,7 +183,7 @@ A suíte Rust passou em 28 testes, além do cenário gráfico. Formatação, Cli
 Depois do E2E com `VT_TEST_SHELLS=1`, o teste opcional [reference.rs](../crates/vt-app/tests/reference.rs) lê dois vídeos de 25/12/2026 no diretório indicado por `VT_REFERENCE_DIR`. Requer FFmpeg no PATH. Os vídeos ficam fora do projeto.
 
 ```sh
-VT_REFERENCE_DIR="$HOME/Downloads" nix-shell --run 'cargo test --release -p vulkanterm --features e2e --test reference -- --ignored --nocapture'
+VT_REFERENCE_DIR="$HOME/Downloads" cargo test --release -p vulkanterm --features e2e --test reference -- --ignored --nocapture
 ```
 
 O teste usa as gravações de 14.28.16 e 14.38.46 nos instantes 3 e 27 s. Compara perfis verticais de luminância entre as gravações e as capturas de Weston. A tolerância é de 0,5 px lógico para cada altura em três regiões. O fator 2 da referência é uma hipótese de escala Retina. O segundo teste usa 2,1 s da gravação de 14.28.16 a partir de 02:08,60. O FFmpeg extrai em memória um recorte de 200 × 70 px a 60 quadros/s. O teste compara a queda de luminância da letra com a opacidade registrada em `frames.log` (tolerância de 80 ms). Para Ctrl+W, compara a fração restante do deslocamento do cursor em cada quadro renderizado com a posição interpolada no vídeo (tolerância de 10% da distância total). A trajetória de cada fragmento e a semelhança tipográfica ainda exigem revisão visual.
