@@ -10,18 +10,18 @@ VulkanTerm needs a **Wayland** desktop, a working Vulkan driver and a monospace 
 
 Download the [latest release](https://github.com/ruannawe/vulkanterm/releases/latest) for Linux x86-64. Save the package for your distribution in an empty folder, open a terminal there and run the corresponding command.
 
-| Distribution | Download v0.1.4 | Install |
+| Distribution | Download v0.1.5 | Install |
 |---|---|---|
-| Ubuntu 22.04+, Debian 12+ | [.deb](https://github.com/ruannawe/vulkanterm/releases/download/v0.1.4/vulkanterm_0.1.4-6_amd64.deb) | `sudo apt install ./vulkanterm_0.1.4-6_amd64.deb` |
-| Fedora 43+ | [.rpm](https://github.com/ruannawe/vulkanterm/releases/download/v0.1.4/vulkanterm-0.1.4-6.x86_64.rpm) | `sudo dnf install ./vulkanterm-0.1.4-6.x86_64.rpm` |
-| openSUSE Leap 16, Tumbleweed | [.rpm](https://github.com/ruannawe/vulkanterm/releases/download/v0.1.4/vulkanterm-0.1.4-6.x86_64.rpm) | `sudo zypper install --allow-unsigned-rpm ./vulkanterm-0.1.4-6.x86_64.rpm` |
-| Arch Linux | [.pkg.tar.zst](https://github.com/ruannawe/vulkanterm/releases/download/v0.1.4/vulkanterm-0.1.4-6-x86_64.pkg.tar.zst) | `sudo pacman -U ./vulkanterm-0.1.4-6-x86_64.pkg.tar.zst` |
+| Ubuntu 22.04+, Debian 12+ | [.deb](https://github.com/ruannawe/vulkanterm/releases/download/v0.1.5/vulkanterm_0.1.5-7_amd64.deb) | `sudo apt install ./vulkanterm_0.1.5-7_amd64.deb` |
+| Fedora 43+ | [.rpm](https://github.com/ruannawe/vulkanterm/releases/download/v0.1.5/vulkanterm-0.1.5-7.x86_64.rpm) | `sudo dnf install ./vulkanterm-0.1.5-7.x86_64.rpm` |
+| openSUSE Leap 16, Tumbleweed | [.rpm](https://github.com/ruannawe/vulkanterm/releases/download/v0.1.5/vulkanterm-0.1.5-7.x86_64.rpm) | `sudo zypper install --allow-unsigned-rpm ./vulkanterm-0.1.5-7.x86_64.rpm` |
+| Arch Linux | [.pkg.tar.zst](https://github.com/ruannawe/vulkanterm/releases/download/v0.1.5/vulkanterm-0.1.5-7-x86_64.pkg.tar.zst) | `sudo pacman -U ./vulkanterm-0.1.5-7-x86_64.pkg.tar.zst` |
 | NixOS | None | `nix run github:ruannawe/vulkanterm` |
-| Other (glibc 2.35+) | [.tar.gz](https://github.com/ruannawe/vulkanterm/releases/download/v0.1.4/vulkanterm-0.1.4-6-linux-x86_64.tar.gz) | `sudo tar -xzf vulkanterm-0.1.4-6-linux-x86_64.tar.gz -C /usr/local --strip-components=1` |
+| Other (glibc 2.35+) | [.tar.gz](https://github.com/ruannawe/vulkanterm/releases/download/v0.1.5/vulkanterm-0.1.5-7-linux-x86_64.tar.gz) | `sudo tar -xzf vulkanterm-0.1.5-7-linux-x86_64.tar.gz -C /usr/local --strip-components=1` |
 
 NixOS needs [flakes enabled](https://wiki.nixos.org/wiki/Flakes). The `.tar.gz` needs the Wayland client library, libxkbcommon and the Vulkan loader from your distribution.
 
-To verify the download before installing, save [SHA256SUMS](https://github.com/ruannawe/vulkanterm/releases/download/v0.1.4/SHA256SUMS) in the same folder and run `sha256sum --ignore-missing -c SHA256SUMS`.
+To verify the download before installing, save [SHA256SUMS](https://github.com/ruannawe/vulkanterm/releases/download/v0.1.5/SHA256SUMS) in the same folder and run `sha256sum --ignore-missing -c SHA256SUMS`.
 
 Open **VulkanTerm** from the application menu or run `vulkanterm`. To update, install a newer build the same way. These packages do not add a software repository. See the [distribution plan](docs/packaging.md) for tested environments and planned update channels.
 
