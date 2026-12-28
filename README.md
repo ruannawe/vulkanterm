@@ -36,7 +36,17 @@ Open **VulkanTerm** from the application menu or run `vulkanterm`. To update, in
 
 ## Performance
 
-VulkanTerm 0.1.4 and kitty 0.47.0 on the same laptop, an Intel Core Ultra 7 255U with integrated graphics. Values are medians.
+VulkanTerm 0.1.4 compared with kitty 0.47.0, both tested on the same laptop:
+
+| Component | Test machine |
+|---|---|
+| Processor | Intel Core Ultra 7 255U, 12 cores and 14 threads |
+| Graphics | Intel Graphics (Arrow Lake-U), integrated in the processor |
+| Graphics driver | Mesa 26.1.4 |
+| Memory | 16 GB |
+| System | NixOS 26.05, Linux 7.1.3 |
+
+**Time, memory and CPU use: lower is better ↓**
 
 | Measurement | VulkanTerm | kitty |
 |---|---|---|
@@ -45,12 +55,19 @@ VulkanTerm 0.1.4 and kitty 0.47.0 on the same laptop, an Intel Core Ultra 7 255U
 | Memory after opening | **23 MB** | 56 MB |
 | Memory with 10,000 lines of history | **67 MB** | 99 MB |
 | CPU during a full-screen animation | **18%** | 23% |
+
+**Processing speed: higher is better ↑**
+
+| Content | VulkanTerm | kitty |
+|---|---|---|
 | Plain text | **125 MB/s** | 95 MB/s |
 | Unicode text | **222 MB/s** | 91 MB/s |
 | Colors and screen commands | **162 MB/s** | 50 MB/s |
 | Long escape sequences | 313 MB/s | 272 MB/s |
 
-The last four rows come from kitty's own `kitten __benchmark__` with drawing suppressed. The tests ran in a compositor without a display, so they leave out keyboard and monitor delay. Results vary with hardware, drivers and settings, and kitty has features that VulkanTerm lacks, such as inline images. See the [method, ranges and limits](docs/benchmark.md) or run `scripts/bench.sh` yourself.
+Values are medians and bold marks the better result. Long escape sequences are a tie because the measured ranges overlap.
+
+The speed results come from kitty's own `kitten __benchmark__` with drawing suppressed. The tests ran in a compositor without a display, so they leave out keyboard and monitor delay. Results vary with hardware, drivers and settings, and kitty has features that VulkanTerm lacks, such as inline images. See the [method, ranges and limits](docs/benchmark.md) or run `scripts/bench.sh` yourself.
 
 ## Settings
 
