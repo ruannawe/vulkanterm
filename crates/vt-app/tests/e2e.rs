@@ -1316,6 +1316,45 @@ bind '"\eOC":"lt > custom"'"#
 }
 
 #[test]
+#[ignore = "requires Weston, Vulkan and Bash"]
+fn repeated_word_deletion() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("vulkanterm-word");
+    fs::create_dir_all(&out).unwrap();
+    let _weston = start_weston(root, &out, "--shell=kiosk");
+    fs::create_dir(root.join("vulkanterm")).unwrap();
+    // A slow movement leaves time to press the key again before it ends.
+    fs::write(
+        root.join("vulkanterm/settings.toml"),
+        "[shell]\ncommand='bash'\n[motion]\nduration=600\nreduce_motion='off'\n",
+    )
+    .unwrap();
+    // Without a bell, Readline sends nothing when the line is already empty.
+    fs::write(
+        root.join(".bashrc"),
+        "PS1='test> '\nbind 'set bell-style none'\nprintf '\\033[?1h'\n",
+    )
+    .unwrap();
+    let mut app = start_app(root, &out, 0);
+    let mut input = app.0.stdin.take().unwrap();
+    wait_frame(&mut app, &out, "primary ready 1");
+    writeln!(input, "@probe:word-type").unwrap();
+    wait_frame(&mut app, &out, "word typed");
+    // Opening effects keep the frame loop running and would hide a stalled cursor.
+    sleep(Duration::from_millis(1000));
+    writeln!(input, "@probe:word-delete").unwrap();
+    wait_frame(&mut app, &out, "word motion ");
+    writeln!(input, "@probe:word-delete").unwrap();
+    sleep(Duration::from_millis(800));
+    writeln!(input, "@probe:word-settled").unwrap();
+    wait_frame(&mut app, &out, "word settled");
+    writeln!(input, "exit").unwrap();
+    wait_for("shell exit", || app.0.try_wait().unwrap().is_some());
+    assert!(app.0.wait().unwrap().success());
+}
+
+#[test]
 #[ignore = "requires Weston, Vulkan, Bash and Zsh"]
 fn shared_history() {
     for shell in ["zsh", "bash"] {

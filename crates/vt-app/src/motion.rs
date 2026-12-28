@@ -106,10 +106,15 @@ pub struct Cursor {
     pub vertical: bool,
     editing: bool,
     word: bool,
+    restart: bool,
     last: Option<Point>,
     transition: Option<(Point, Point, Instant)>,
 }
 impl Cursor {
+    #[cfg(feature = "e2e")]
+    pub fn drawn(&self) -> Option<Point> {
+        self.last
+    }
     #[cfg(feature = "e2e")]
     pub fn easing_word(&self) -> bool {
         self.word && self.running()
@@ -120,16 +125,18 @@ impl Cursor {
     // A key can produce several PTY reads, with compositor callbacks between
     // them. Keep the caret locked to the grid until navigation or submission.
     pub fn input(&mut self, bytes: &[u8]) {
-        self.word = bytes == [23];
-        if self.word {
-            self.transition = None;
-        }
+        let word = bytes == [23];
+        // Readline may answer with nothing, for example when the line is already empty.
+        // Keep the movement running until the next frame picks it up from where it is.
+        self.restart |= word && !self.word;
+        self.word = word;
         self.editing = matches!(bytes, [8 | 9 | 21 | 23 | 127] | b"\x1b[3~")
             || bytes.starts_with(b"\x1b[200~")
             || bytes.first().is_some_and(|b| *b >= 32);
     }
     pub fn reset(&mut self) {
         self.word = false;
+        self.restart = false;
         self.editing = false;
         self.transition = None;
         self.last = None;
@@ -144,6 +151,9 @@ impl Cursor {
         self.trail.clear();
         self.stretch = 1.;
         let prev = self.last.unwrap_or(target);
+        if std::mem::take(&mut self.restart) {
+            self.transition = None;
+        }
         // Only animate a confirmed backwards word deletion in the input dock.
         if self.transition.is_none() {
             self.word &= dock && prev.1 == target.1 && prev.0 >= target.0;
@@ -335,6 +345,42 @@ fn word_deletion_eases_only_in_dock_and_yields_to_typing() {
     assert_eq!(c.sample((0, 0), true, &m, now), (27, 0));
     c.input(b"x");
     assert_eq!(c.sample((9, 0), true, &m, now), (9, 0));
+    assert!(!c.running());
+}
+
+#[test]
+fn repeated_word_deletion_without_an_echo_finishes_the_movement() {
+    let m = Motion::default();
+    let now = Instant::now();
+    let at = |ms| now + Duration::from_millis(ms);
+    // Readline sends nothing back when there is no word left to delete.
+    let mut c = Cursor {
+        focused: true,
+        ..Default::default()
+    };
+    c.sample((88, 0), true, &m, now);
+    c.input(&[23]);
+    c.sample((0, 0), true, &m, now);
+    let middle = c.sample((0, 0), true, &m, at(17)).0;
+    assert!(0 < middle && middle < 88);
+    c.input(&[23]);
+    assert!(c.running(), "the frame loop stops here otherwise");
+    let next = c.sample((0, 0), true, &m, at(33)).0;
+    assert!(next < middle, "a held key must not restart the movement");
+    assert_eq!(c.sample((0, 0), true, &m, at(200)), (0, 0));
+    assert!(!c.running());
+
+    // The same key while the cursor is still moving for another reason.
+    c.input(b"\x1b[C");
+    c.sample((90, 0), true, &m, at(300));
+    c.input(b"\x01");
+    c.sample((0, 0), true, &m, at(317));
+    c.input(&[23]);
+    assert!(c.running());
+    for ms in [334, 600] {
+        c.sample((0, 0), true, &m, at(ms));
+    }
+    assert_eq!(c.sample((0, 0), true, &m, at(601)), (0, 0));
     assert!(!c.running());
 }
 

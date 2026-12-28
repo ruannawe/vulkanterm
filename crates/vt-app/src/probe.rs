@@ -133,6 +133,9 @@ impl Probe {
                 {
                     eprintln!("search accepted");
                 }
+                if typed == "a_single_long_word_to_delete" {
+                    eprintln!("word typed");
+                }
                 if typed == "docker compose build" {
                     eprintln!("catalog accepted");
                 }
@@ -309,6 +312,18 @@ impl crate::AppState {
             }
             "history-enter" => self.key(key(Keysym::Return)),
             "history-clear" => self.send_input(&[3]),
+            "word-type" => self.send_input(b"a_single_long_word_to_delete"),
+            "word-delete" => self.send_input(&[23]),
+            "word-settled" => {
+                let grid = self.grid();
+                let screen = self.active.session.as_ref().unwrap().screen();
+                let area = self.ws.layout(grid.area())[0].1;
+                let session = self.active.session.as_ref().unwrap();
+                let view = grid.view(area, session, self.window_pixels());
+                let (r, c) = screen.cursor_position();
+                assert_eq!(self.cursor.drawn(), Some(view.display(screen, r, c)));
+                eprintln!("word settled");
+            }
             "search-start" => self.send_input(b"\x12antigo"),
             "search-check" | "search-accepted" => {
                 let grid = self.grid();
