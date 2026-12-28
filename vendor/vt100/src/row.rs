@@ -5,7 +5,8 @@ pub struct Row {
     cells: Vec<crate::Cell>,
     wrapped: bool,
     pub(crate) prompt: bool,
-    pub(crate) input: Option<u16>,
+    /// Input column and a signature of the prompt text before it.
+    pub(crate) input: Option<(u16, u64)>,
     pub(crate) result: Option<(bool,u32)>,
     pub(crate) links: Vec<(u16,std::sync::Arc<str>)>,
 }
@@ -20,6 +21,30 @@ impl Row {
             result: None,
             links: Vec::new(),
         }
+    }
+
+    /// Record the prompt that ends right before `col`.
+    pub(crate) fn mark_input(&mut self, col: u16) {
+        self.input = Some((col, self.signature(col)));
+    }
+
+    /// First input column while its prompt is still on screen. Readline draws an
+    /// incremental search over the prompt and marks the input again when it ends.
+    pub(crate) fn input_start(&self) -> Option<u16> {
+        self.input
+            .filter(|&(col, signature)| self.signature(col) == signature)
+            .map(|(col, _)| col)
+    }
+
+    fn signature(&self, cols: u16) -> u64 {
+        use std::hash::{Hash as _, Hasher as _};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        for cell in self.cells.iter().take(usize::from(cols)) {
+            // An erased cell looks the same as a space.
+            let text = if cell.has_contents() { cell.contents() } else { " " };
+            text.hash(&mut hasher);
+        }
+        hasher.finish()
     }
 
     pub(crate) fn cols(&self) -> u16 {

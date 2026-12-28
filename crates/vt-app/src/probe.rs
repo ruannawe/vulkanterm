@@ -102,6 +102,9 @@ impl Probe {
         if self.remaining == 0 {
             let contents = screen.contents();
             let status = session.display_status();
+            if contents.contains("i-search)`antigo'") || contents.contains("bck-i-search: antigo") {
+                eprintln!("search drawn");
+            }
             if status.editing && status.continuation {
                 let (row, _) = screen.cursor_position();
                 if let Some(start) = screen.input_start(row) {
@@ -124,6 +127,11 @@ impl Probe {
                         .is_some_and(|v| v.fgcolor() == vt_shell::Color::Idx(2))
                 {
                     eprintln!("highlighted {}", status.prompts);
+                }
+                if !contents.contains("i-search")
+                    && contents.trim_end().ends_with("test> printf antigo > older")
+                {
+                    eprintln!("search accepted");
                 }
                 if typed == "docker compose build" {
                     eprintln!("catalog accepted");
@@ -301,6 +309,29 @@ impl crate::AppState {
             }
             "history-enter" => self.key(key(Keysym::Return)),
             "history-clear" => self.send_input(&[3]),
+            "search-start" => self.send_input(b"\x12antigo"),
+            "search-check" | "search-accepted" => {
+                let grid = self.grid();
+                let session = self.active.session.as_ref().unwrap();
+                let screen = session.screen();
+                let area = self.ws.layout(grid.area())[0].1;
+                let view = grid.view(area, session, self.window_pixels());
+                let (r, c) = screen.cursor_position();
+                if command == "search-check" {
+                    // Bash replaces the prompt, so nothing on the row may stay hidden.
+                    // Zsh keeps it and shows the search on the line below.
+                    let line = screen.rows(0, screen.size().1).nth(r.into()).unwrap();
+                    if line.starts_with("(reverse-i-search)") {
+                        assert_eq!(view.input(screen, r), None);
+                        assert_eq!(view.display(screen, r, c), view.origin(r, c));
+                    } else {
+                        assert_eq!(view.input(screen, r), Some("test> ".len() as u16));
+                    }
+                } else {
+                    assert_eq!(view.input(screen, r), Some("test> ".len() as u16));
+                }
+                eprintln!("{command} verified");
+            }
             "multi-cancel" => self.send_input(&[3]),
             "multi-edit" => {
                 self.send_input(b"  betX");

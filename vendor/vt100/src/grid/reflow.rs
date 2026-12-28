@@ -89,7 +89,7 @@ impl Grid {
         for (index, row) in input.enumerate() {
             next.prompt |= row.prompt;
             if row.prompt || row.input.is_some() {
-                next.input = row.input.filter(|&c| c < size.cols);
+                next.input = row.input.filter(|&(c, _)| c < size.cols);
                 next.result = row.result;
             }
             // History keeps its old width after a resize that did not reflow.

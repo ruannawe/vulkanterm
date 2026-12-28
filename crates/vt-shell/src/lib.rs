@@ -770,6 +770,48 @@ mod tests {
     }
 
     #[test]
+    fn readline_search_uncovers_the_prompt_row() {
+        // Bytes sent by Bash 5.3 for Ctrl+R, "al", and each way of leaving the search.
+        const PROMPT: &str = "\x1b[1;32m[\x1b]0;t\x07nawe@nixos:~/prj]$\x1b[0m \x1b]133;B\x07";
+        const SEARCH: &str = "\r(reverse-i-search)`': \x1b[K\x08\x08\x08a': ls -l\x1b[7ma\x1b[27m /tmp\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08l': echo \x1b[7mal\x1b[27mpha one\x08\x08\x08\x08\x08\x08\x08\x08\x08";
+        let start = "[nawe@nixos:~/prj]$ ".len() as u16;
+        let begin = || {
+            let mut p = vt100::Parser::new_with_callbacks(6, 80, 100, Hooks::default());
+            p.process(format!("\x1b]133;A\x07\r\n{PROMPT}").as_bytes());
+            assert_eq!(p.screen().input_start(1), Some(start));
+            p
+        };
+        let line = |p: &vt100::Parser<Hooks>| p.screen().rows(0, 80).nth(1).unwrap();
+
+        for leave in [
+            format!("\r\x1b[4P{PROMPT}echo al"),
+            format!("\r\x1b[16P{PROMPT}xy"),
+        ] {
+            let mut p = begin();
+            p.process(SEARCH.as_bytes());
+            assert_eq!(line(&p), "(reverse-i-search)`al': echo alpha one");
+            assert_eq!(p.screen().input_start(1), None);
+            assert!(p.screen().is_prompt(1), "the input row stays docked");
+            p.screen_mut().reflow(6, 60, &mut []);
+            assert_eq!(p.screen().input_start(1), None);
+            p.process(leave.as_bytes());
+            assert_eq!(p.screen().input_start(1), Some(start));
+        }
+
+        // Alt+3 shows a repeat count in place of the prompt.
+        let mut p = begin();
+        p.process(b"xy\r\x1b[11P(arg: 3) ");
+        assert_eq!(p.screen().input_start(1), None);
+
+        // Moving over the prompt or repainting the same text keeps the boundary.
+        let mut p = begin();
+        p.process(b"xy\r\x1b[31m[nawe@nixos:~/prj]$ ");
+        assert_eq!(p.screen().input_start(1), Some(start));
+        p.screen_mut().reflow(6, 40, &mut []);
+        assert_eq!(p.screen().input_start(1), Some(start));
+    }
+
+    #[test]
     fn prompt_marks_survive_reflow() {
         let mut p = vt100::Parser::new_with_callbacks(3, 20, 100, Hooks::default());
         p.process(b"\x1b]133;A\x07one\r\n1234567890\r\n\x1b]133;A\x07two\r\n3\r\n4\r\n5");

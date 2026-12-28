@@ -143,7 +143,7 @@ impl Screen {
             let mut left = if i == start.0 { start.1 } else { 0 };
             // Preserve indentation after a hard break without copying PS2.
             if i != start.0 && !row.prompt {
-                left = row.input.unwrap_or(0).min(cols);
+                left = row.input_start().unwrap_or(0).min(cols);
             }
             if left > 0 && left < cols && row.get(left)?.is_wide_continuation() {
                 left -= 1;
@@ -200,7 +200,7 @@ impl Screen {
     pub fn mark_input(&mut self) {
         let col = self.cursor_position().1;
         self.mark_prompt();
-        self.grid_mut().current_row_mut().input = Some(col);
+        self.grid_mut().current_row_mut().mark_input(col);
     }
 
     /// A secondary prompt belongs to the current command.
@@ -208,19 +208,19 @@ impl Screen {
         let col = self.cursor_position().1;
         let row = self.grid_mut().current_row_mut();
         row.prompt = false;
-        row.input = Some(col);
+        row.mark_input(col);
     }
 
     /// Return the editable live row independently of the scrollback viewport.
     pub fn live_input(&self) -> Option<(u16, &crate::row::Row)> {
         let row = self.grid().drawing_row(self.cursor_position().0)?;
         if !row.prompt || row.wrapped() { return None; }
-        Some((row.input.unwrap_or(0), row))
+        Some((row.input_start().unwrap_or(0), row))
     }
 
-    /// First input column on a marked row.
+    /// First input column on a marked row, or `None` while other text covers the prompt.
     pub fn input_start(&self, row: u16) -> Option<u16> {
-        self.grid().visible_row(row)?.input
+        self.grid().visible_row(row)?.input_start()
     }
 
     /// Attach exit status and elapsed milliseconds to the last live prompt.

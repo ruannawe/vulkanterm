@@ -1299,6 +1299,16 @@ bind '"\eOC":"lt > custom"'"#
         wait_frame(&mut app, &out, "catalog accepted");
         writeln!(input, "@probe:history-clear").unwrap();
         wait_frame(&mut app, &out, "primary ready 7");
+        writeln!(input, "@probe:search-start").unwrap();
+        wait_frame(&mut app, &out, "search drawn");
+        writeln!(input, "@probe:search-check").unwrap();
+        wait_frame(&mut app, &out, "search-check verified");
+        writeln!(input, "@probe:history-right").unwrap();
+        wait_frame(&mut app, &out, "search accepted");
+        writeln!(input, "@probe:search-accepted").unwrap();
+        wait_frame(&mut app, &out, "search-accepted verified");
+        writeln!(input, "@probe:history-clear").unwrap();
+        wait_frame(&mut app, &out, "primary ready 8");
         writeln!(input, "exit").unwrap();
         wait_for("history shell exit", || app.0.try_wait().unwrap().is_some());
         assert!(app.0.wait().unwrap().success());
