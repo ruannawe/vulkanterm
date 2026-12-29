@@ -6,7 +6,7 @@ pkgdesc='Wayland terminal rendered with Vulkan'
 arch=('x86_64')
 url='https://github.com/ruannawe/vulkanterm'
 license=('MIT OR Apache-2.0')
-depends=('glibc' 'gcc-libs' 'wayland' 'libxkbcommon' 'vulkan-icd-loader')
+depends=('glibc' 'libgcc' 'wayland' 'libxkbcommon' 'vulkan-icd-loader')
 optdepends=('vulkan-driver: Vulkan support for your GPU'
             'ttf-dejavu: monospace font'
             'libnotify: desktop error notifications'
