@@ -44,7 +44,7 @@ jobs:
             cd /home/builder
             cp -r /source/packaging .
             cp packaging/PKGBUILD .
-            for file in LICENSE-MIT LICENSE-APACHE target/THIRD-PARTY.txt target/release/vulkanterm crates/vt-app/METALTERM-LICENSE crates/vt-shell/src/completion/LICENSE vendor/vt100/LICENSE; do
+            for file in LICENSE-MIT LICENSE-APACHE target/THIRD-PARTY.txt target/release/vulkanterm crates/vt-app/METALTERM-LICENSE crates/vt-shell/src/completion/LICENSE vendor/vt100/LICENSE vendor/smithay-client-toolkit/LICENSE; do
               mkdir -p "$(dirname "$file")"
               cp "/source/$file" "$file"
             done

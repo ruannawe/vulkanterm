@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-exclude = ["vendor/vt100"]
+exclude = ["vendor/vt100", "vendor/smithay-client-toolkit"]
 members = [
     "crates/vt-app",
     "crates/vt-gpu",
@@ -10,7 +10,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.6"
+version = "0.1.7"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 
@@ -32,3 +32,4 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [patch.crates-io]
 vt100 = { path = "vendor/vt100" }
+smithay-client-toolkit = { path = "vendor/smithay-client-toolkit" }

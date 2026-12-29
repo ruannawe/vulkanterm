@@ -183,6 +183,35 @@ fn compose_on_wayland() {
     conn.flush().unwrap();
     sleep(Duration::from_millis(100));
     keys(&["-k", "dead_tilde", "-k", "a", "-k", "dead_acute", "-k", "e"]);
+    // Shift may be released before the accent key, which must count only once.
+    for letter in ["a", "e", "o"] {
+        keys(&[
+            "-M",
+            "shift",
+            "-P",
+            "dead_circumflex",
+            "-m",
+            "shift",
+            "-p",
+            "dead_circumflex",
+            "-k",
+            letter,
+        ]);
+    }
+    keys(&[
+        "-M",
+        "shift",
+        "-k",
+        "dead_tilde",
+        "-P",
+        "dead_tilde",
+        "-m",
+        "shift",
+        "-p",
+        "dead_tilde",
+        "-k",
+        "slash",
+    ]);
     sleep(Duration::from_millis(100));
     im.commit_string("' > result".into());
     im.commit(expect(None));
@@ -194,7 +223,7 @@ fn compose_on_wayland() {
             .ok()
             .filter(|v| !v.is_empty())
     });
-    assert_eq!(result, "ação日本ãé");
+    assert_eq!(result, "ação日本ãéâêô~/");
 
     // Use real compositor events and collect the exact bytes on the slave PTY.
     let expected = b"\x1b[?0u\x1b[?1u\x1b[13;5u\x1b[97;5u\x1b[27;1u\r";

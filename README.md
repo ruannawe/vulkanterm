@@ -222,8 +222,8 @@ VulkanTerm is an independent project in active development. The goal is to bring
 
 ## Credits
 
-Thank you to [Alex Shumihin and Metalterm](https://github.com/pioner92/metalterm) for the inspiration and the [color palettes and animation formulas](crates/vt-app/METALTERM-LICENSE). VulkanTerm uses its own material shader and a [locally modified version of vt100](vendor/vt100/LOCAL.md) for reflow and navigation.
+Thank you to [Alex Shumihin and Metalterm](https://github.com/pioner92/metalterm) for the inspiration and the [color palettes and animation formulas](crates/vt-app/METALTERM-LICENSE). VulkanTerm uses its own material shader and locally modified versions of [vt100](vendor/vt100/LOCAL.md) for reflow and navigation and of [smithay-client-toolkit](vendor/smithay-client-toolkit/LOCAL.md) for accents.
 
 ## License
 
-The workspace is licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option. See also the [Metalterm](crates/vt-app/METALTERM-LICENSE) and [vt100](vendor/vt100/LICENSE) license notices.
+The workspace is licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option. See also the [Metalterm](crates/vt-app/METALTERM-LICENSE), [vt100](vendor/vt100/LICENSE) and [smithay-client-toolkit](vendor/smithay-client-toolkit/LICENSE) license notices.

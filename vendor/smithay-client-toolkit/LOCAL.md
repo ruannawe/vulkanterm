@@ -1,0 +1,3 @@
+Based on smithay-client-toolkit 0.19.2 from crates.io under MIT (see LICENSE). The manifest omits examples and development-only dependencies.
+
+The only source change is in the Modifiers event of seat/keyboard/mod.rs. Upstream feeds the repeating key to the Compose state again whenever the modifiers change. Releasing Shift before the accent key then counted a dead key twice and lost the accent. The local version reads the Compose status without feeding it, and keeps the stored text while a sequence is pending, finished or cancelled. The test in crates/vt-app/tests/ime.rs covers this order of keys. Version 0.21.1 still has the upstream behavior, so run that test before returning to a published release.
