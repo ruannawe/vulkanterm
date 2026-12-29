@@ -7,6 +7,16 @@ if [[ $__vt_forward != *'"\e[C"'* || $__vt_forward != *'"\eOC"'* || -n ${BLE_VER
     __vt_snapshot=
 fi
 unset __vt_forward
+# The other keys accept a suggestion only while they keep their Readline default.
+__vt_keys=
+if [[ -n $__vt_snapshot ]]; then
+    __vt_bound=$(LC_ALL=C builtin bind -q end-of-line 2>/dev/null) || __vt_bound=
+    if [[ $__vt_bound == *'"\e[F"'* && $__vt_bound == *'"\eOF"'* ]]; then __vt_keys+=E; fi
+    if [[ $__vt_bound == *'"\C-e"'* ]]; then __vt_keys+=e; fi
+    __vt_bound=$(LC_ALL=C builtin bind -q forward-word 2>/dev/null) || __vt_bound=
+    if [[ $__vt_bound == *'"\e[1;3C"'* ]]; then __vt_keys+=w; fi
+    unset __vt_bound
+fi
 __vt_prompt() {
     local rc=$?
     if [[ -n ${__vt_ready-} ]]; then printf '\033]133;D;%d\007' "$rc"; fi
@@ -18,7 +28,7 @@ __vt_after_prompt() {
     local rc=$?
     if [[ -n $__vt_snapshot ]]; then
         {
-            builtin printf 'VT1\n'
+            builtin printf 'VT1%s\n' "$__vt_keys"
             if [[ -o history ]]; then builtin fc -lr -256; fi
         } 2>/dev/null >| "$__vt_snapshot" || :
     fi

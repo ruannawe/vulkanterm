@@ -1289,6 +1289,10 @@ bind '"\eOC":"lt > custom"'"#
         wait_frame(&mut app, &out, "primary ready 4");
         writeln!(input, "@probe:history-recent").unwrap();
         wait_frame(&mut app, &out, "history recent");
+        writeln!(input, "@probe:history-word").unwrap();
+        wait_frame(&mut app, &out, "word accepted");
+        writeln!(input, "@probe:history-end").unwrap();
+        wait_frame(&mut app, &out, "end accepted");
         writeln!(input, "@probe:history-clear").unwrap();
         wait_frame(&mut app, &out, "primary ready 5");
         writeln!(input, "@probe:catalog-history").unwrap();
@@ -1297,7 +1301,7 @@ bind '"\eOC":"lt > custom"'"#
         wait_frame(&mut app, &out, "primary ready 6");
         writeln!(input, "@probe:catalog-nested").unwrap();
         wait_frame(&mut app, &out, "catalog preview");
-        writeln!(input, "@probe:history-right").unwrap();
+        writeln!(input, "@probe:history-ctrl-e").unwrap();
         wait_frame(&mut app, &out, "catalog accepted");
         writeln!(input, "@probe:history-clear").unwrap();
         wait_frame(&mut app, &out, "primary ready 7");

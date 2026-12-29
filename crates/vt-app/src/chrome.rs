@@ -897,8 +897,14 @@ impl AppState {
                 if active { fg } else { ui.dim },
             );
         }
-        let cy = header / 2;
+        let middle = header / 2;
         for &(id, left) in &tabs.buttons {
+            // Like Metalterm, + lines up with the tabs, which sit at the bottom.
+            let cy = if id == Button::New && tabs.count > 0 {
+                27
+            } else {
+                middle
+            };
             if id == Button::Settings && self.frame.client {
                 ui.rect([left + BUTTON + 5, cy - 8, 1, 16], 0, ui.line, 255);
             }

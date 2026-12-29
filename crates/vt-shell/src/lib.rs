@@ -6,6 +6,7 @@ mod integration;
 pub mod kitty;
 pub mod notify;
 pub use colors::{Colors, Palette};
+pub use history::Accept;
 
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
 use std::time::{Duration, Instant};
@@ -473,6 +474,10 @@ impl Session {
             let _ = self.input.send(&hooks.replies);
             hooks.replies.clear();
         }
+    }
+    /// Whether `key` is free to accept a suggestion in this shell.
+    pub fn accepts(&self, key: Accept) -> bool {
+        self.history.as_ref().is_some_and(|h| h.accepts(key))
     }
     /// Match a completed echo, never a partial line, application or continuation.
     pub fn suggestion(&self) -> Option<&str> {

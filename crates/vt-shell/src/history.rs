@@ -11,8 +11,20 @@ use std::{
 
 const LIMIT: usize = 256 * 1024;
 
+/// Keys that insert the suggested text. → always does.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Accept {
+    Right,
+    End,
+    CtrlE,
+    /// Alt+→ inserts only the next word.
+    Word,
+}
+
 pub(super) struct History {
     file: File,
+    // Accept keys the user's shell configuration left alone.
+    keys: String,
     // None means the shell owns Right (e.g. an autosuggestion plugin),
     // distinct from a cooperating shell with no history yet.
     recent: Option<Vec<String>>,
@@ -29,7 +41,19 @@ impl History {
             "VT_HISTORY_SNAPSHOT",
             format!("/proc/{}/fd/{}", std::process::id(), file.as_raw_fd()),
         );
-        Some(Self { file, recent: None })
+        Some(Self {
+            file,
+            keys: String::new(),
+            recent: None,
+        })
+    }
+    pub fn accepts(&self, key: Accept) -> bool {
+        match key {
+            Accept::Right => true,
+            Accept::End => self.keys.contains('E'),
+            Accept::CtrlE => self.keys.contains('e'),
+            Accept::Word => self.keys.contains('w'),
+        }
     }
     pub fn refresh(&mut self) {
         self.recent = None;
@@ -42,7 +66,12 @@ impl History {
         let mut bytes = vec![0; meta.len() as usize];
         if self.file.read_exact_at(&mut bytes, 0).is_ok() {
             if let Ok(text) = std::str::from_utf8(&bytes) {
-                self.recent = text.strip_prefix("VT1\n").map(parse);
+                if let Some((keys, lines)) =
+                    text.strip_prefix("VT1").and_then(|t| t.split_once('\n'))
+                {
+                    self.keys = keys.to_owned();
+                    self.recent = Some(parse(lines));
+                }
             }
         }
     }
@@ -128,6 +157,7 @@ fn cd_is_only_suggested_where_the_folder_exists() {
     std::fs::create_dir_all(dir.path().join("info")).unwrap();
     let history = |lines: &[&str]| History {
         file: tempfile::tempfile().unwrap(),
+        keys: String::new(),
         recent: Some(lines.iter().map(|l| l.to_string()).collect()),
     };
     let here = || Some(dir.path().to_owned());
@@ -143,7 +173,11 @@ fn cd_is_only_suggested_where_the_folder_exists() {
 #[test]
 fn catalog_requires_shell_opt_in_and_yields_to_history() {
     let file = tempfile::tempfile().unwrap();
-    let mut history = History { file, recent: None };
+    let mut history = History {
+        file,
+        keys: String::new(),
+        recent: None,
+    };
     history.refresh();
     assert_eq!(history.suffix("git st", || None), None);
     history.file.write_all_at(b"VT1\n", 0).unwrap();

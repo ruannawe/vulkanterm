@@ -38,14 +38,20 @@ __vt_prompt() {
     emulate -L zsh
     if [[ -n $__vt_snapshot ]]; then
         if (( __vt_check_keys )); then
-            typeset -g __vt_check_keys=0 __vt_default_right=0
+            typeset -g __vt_check_keys=0 __vt_default_right=0 __vt_keys=
             if [[ $(bindkey '^[[C') == *' forward-char' && $(bindkey '^[OC') == *' forward-char' ]]; then
                 typeset -g __vt_default_right=1
             fi
+            # The other keys accept a suggestion only while nobody else uses them.
+            if [[ $(bindkey '^[[F') == *' '(end-of-line|undefined-key) && $(bindkey '^[OF') == *' '(end-of-line|undefined-key) ]]; then
+                __vt_keys+=E
+            fi
+            if [[ $(bindkey '^E') == *' '(end-of-line|undefined-key) ]]; then __vt_keys+=e; fi
+            if [[ $(bindkey '^[[1;3C') == *' '(forward-word|undefined-key) ]]; then __vt_keys+=w; fi
         fi
         {
             if (( __vt_default_right && ! $+functions[_zsh_autosuggest_start] )); then
-                builtin printf 'VT1\n'
+                builtin printf 'VT1%s\n' "$__vt_keys"
                 builtin fc -lr -256
             fi
         } 2>/dev/null >| "$__vt_snapshot" || :

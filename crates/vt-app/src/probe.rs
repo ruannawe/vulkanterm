@@ -72,6 +72,7 @@ impl Probe {
                 "ção > accepted" => eprintln!("history seed"),
                 " > rejected" => eprintln!("history reject"),
                 " > recent" => eprintln!("history recent"),
+                " recent" => eprintln!("word accepted"),
                 _ => {}
             }
         }
@@ -151,6 +152,9 @@ impl Probe {
                 }
                 if typed == "printf alt > custom" {
                     eprintln!("custom right");
+                }
+                if typed == "printf live > recent" {
+                    eprintln!("end accepted");
                 }
                 if typed == "printf ação > accepted" {
                     eprintln!("history accepted");
@@ -302,6 +306,17 @@ impl crate::AppState {
             "history-reject" => self.send_input(b"echo SKIP"),
             "history-recent" => self.send_input(b"printf live"),
             "history-right" => self.key(key(Keysym::Right)),
+            "history-end" => self.key(key(Keysym::End)),
+            "history-ctrl-e" => {
+                self.mods.ctrl = true;
+                self.key(key(Keysym::e));
+                self.mods = Default::default();
+            }
+            "history-word" => {
+                self.mods.alt = true;
+                self.key(key(Keysym::Right));
+                self.mods = Default::default();
+            }
             "history-external" => {
                 assert!(self.suggestion.is_none());
                 self.key(key(Keysym::Right));

@@ -6,7 +6,7 @@ use smithay_client_toolkit::{
         Capability, SeatHandler, SeatState,
     },
 };
-use vt_shell::kitty;
+use vt_shell::{kitty, Accept};
 use wayland_client::{
     protocol::{wl_keyboard::WlKeyboard, wl_seat::WlSeat, wl_surface::WlSurface},
     Connection, Proxy, QueueHandle,
@@ -245,7 +245,50 @@ fn encode(key: Keysym, text: Option<&str>, mods: Modifiers, application: bool) -
     bytes
 }
 
+/// The keys Metalterm accepts a suggestion with. Tab stays with the shell.
+fn accept_key(key: Keysym, mods: Modifiers) -> Option<Accept> {
+    if mods.shift || mods.logo {
+        return None;
+    }
+    match (key, mods.ctrl, mods.alt) {
+        (Keysym::Right, false, false) => Some(Accept::Right),
+        (Keysym::End, false, false) => Some(Accept::End),
+        (Keysym::e | Keysym::E, true, false) => Some(Accept::CtrlE),
+        (Keysym::Right, false, true) => Some(Accept::Word),
+        _ => None,
+    }
+}
+
+/// The spaces before the next word and the word itself.
+fn next_word(text: &str) -> &str {
+    let word = text.len() - text.trim_start().len();
+    let end = text[word..].find(char::is_whitespace);
+    &text[..end.map_or(text.len(), |n| word + n)]
+}
+
 impl AppState {
+    /// What `key` inserts of the suggestion on screen, if it is still current.
+    fn accepted_suggestion(&mut self, key: Accept) -> Option<String> {
+        if !self.shell.input_dock
+            || self.active.selection.present()
+            || !self.ime.preview.text.is_empty()
+        {
+            return None;
+        }
+        let session = self.active.session.as_ref()?;
+        if !session.accepts(key) {
+            return None;
+        }
+        let (id, suffix) = self.suggestion.take()?;
+        if id != self.ws.id() || session.suggestion() != Some(suffix.as_str()) {
+            return None;
+        }
+        Some(match key {
+            Accept::Word => next_word(&suffix).to_owned(),
+            _ => suffix,
+        })
+    }
+
     pub fn send_input(&mut self, bytes: &[u8]) {
         if self.active.exited || bytes.is_empty() {
             return;
@@ -318,26 +361,9 @@ impl AppState {
         {
             return;
         }
-        if event.keysym == Keysym::Right
-            && !self.mods.shift
-            && !self.mods.ctrl
-            && !self.mods.logo
-            && !self.mods.alt
-            && self.shell.input_dock
-            && !self.active.selection.present()
-            && self.ime.preview.text.is_empty()
-        {
-            if let Some((id, suffix)) = self.suggestion.take() {
-                if id == self.ws.id()
-                    && self
-                        .active
-                        .session
-                        .as_ref()
-                        .and_then(vt_shell::Session::suggestion)
-                        == Some(suffix.as_str())
-                {
-                    return self.paste_text(&suffix);
-                }
+        if let Some(accept) = accept_key(event.keysym, self.mods) {
+            if let Some(text) = self.accepted_suggestion(accept) {
+                return self.paste_text(&text);
             }
         }
         let Some(session) = self.active.session.as_mut() else {
@@ -715,5 +741,32 @@ mod tests {
         assert_eq!(kitty_key(&event, mods, 0, &layout), None);
         assert_eq!(encode(&event, Modifiers::default()), None);
         assert_eq!(encode(&event, mods).unwrap(), b"\x1b[13;6u");
+    }
+
+    #[test]
+    fn suggestions_are_accepted_like_metalterm() {
+        let mods = |ctrl, alt, shift| Modifiers {
+            ctrl,
+            alt,
+            shift,
+            ..Default::default()
+        };
+        let none = mods(false, false, false);
+        assert!(accept_key(Keysym::Right, none) == Some(Accept::Right));
+        assert!(accept_key(Keysym::End, none) == Some(Accept::End));
+        assert!(accept_key(Keysym::e, mods(true, false, false)) == Some(Accept::CtrlE));
+        assert!(accept_key(Keysym::Right, mods(false, true, false)) == Some(Accept::Word));
+        for (key, mods) in [
+            (Keysym::Tab, none),
+            (Keysym::e, none),
+            (Keysym::Right, mods(true, false, false)),
+            (Keysym::Right, mods(false, false, true)),
+            (Keysym::End, mods(false, false, true)),
+        ] {
+            assert!(accept_key(key, mods).is_none());
+        }
+        assert_eq!(next_word(" > recent"), " >");
+        assert_eq!(next_word("ção > b"), "ção");
+        assert_eq!(next_word("atus"), "atus");
     }
 }

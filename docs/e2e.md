@@ -51,11 +51,11 @@ Execute `cargo test --locked --release -p vulkanterm --features e2e --test e2e -
 
 ## Sugestões de histórico
 
-Execute `cargo test --locked --release -p vulkanterm --features e2e --test e2e -- history_suggestions --ignored --nocapture`. O Weston abre sessões isoladas de Bash e Zsh com um HISTFILE temporário. O cenário confere a preferência pelo comando mais recente, a aceitação de texto acentuado com →, a execução somente após Enter e o descarte de uma sugestão ignorada. Um novo comando da sessão deve ficar disponível no próximo prompt. As sessões adicionais usam uma macro Readline e o plugin real `zsh-autosuggestions`.
+Execute `cargo test --locked --release -p vulkanterm --features e2e --test e2e -- history_suggestions --ignored --nocapture`. O Weston abre sessões isoladas de Bash e Zsh com um HISTFILE temporário. O cenário confere a preferência pelo comando mais recente, a aceitação de texto acentuado com →, da próxima palavra com Alt+→ e do restante com End, a execução somente após Enter e o descarte de uma sugestão ignorada. Um novo comando da sessão deve ficar disponível no próximo prompt. As sessões adicionais usam uma macro Readline e o plugin real `zsh-autosuggestions`.
 
 A cada prompt, o shell envia a saída de `fc -lr -256` a um descritor de memória por sessão via `/proc`. A busca por prefixo ocorre em memória. Se o acesso ao descritor falhar ou a captura superar 256 KiB, o terminal segue sem sugestões próprias. A integração não altera as opções de persistência do shell.
 
-O cenário também verifica que `git st` prioriza `git stash list` quando o comando existe no histórico. Sem correspondência para `docker compose bu`, a seta direita insere o restante de `build`. O teste cancela a linha antes de executá-la. Testes unitários cobrem as dez ferramentas, subcomandos completos, prefixos ambíguos e operações que exigem quatro letras, como `terraform dest`.
+O cenário também verifica que `git st` prioriza `git stash list` quando o comando existe no histórico. Sem correspondência para `docker compose bu`, Ctrl+E insere o restante de `build`. O teste cancela a linha antes de executá-la. Testes unitários cobrem as dez ferramentas, subcomandos completos, prefixos ambíguos e operações que exigem quatro letras, como `terraform dest`.
 
 ## Recarga do Zsh
 
