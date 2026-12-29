@@ -85,6 +85,10 @@ Execute `cargo test --locked --release -p vulkanterm --test notify -- --ignored`
 
 Execute `cargo test --locked --release -p vulkanterm --test clipboard -- --ignored`. O [teste em Rust](../crates/vt-app/tests/clipboard.rs) cria um mouse virtual em um Sway privado. Ele confere copiar, colar com o botão do meio, soltar o botão fora da grade, arrastar além da borda, copiar depois que o programa redesenha a tela, Shift com o mouse capturado, o envio de Ctrl+Shift+C ao programa e OSC 52 permitido, desativado e sem leitura. A área de transferência da sua sessão não é usada.
 
+## Pasta inicial das guias
+
+Execute `cargo test --locked --release -p vulkanterm --test tabs -- --ignored`. O [teste em Rust](../crates/vt-app/tests/tabs.rs) confere em um Sway privado que uma guia nova abre na pasta pessoal e uma divisão abre na pasta atual.
+
 ## Redimensionamento durante a saída
 
 O cenário `resize_during_output` usa o Weston em modo desktop. O aplicativo começa com 464 × 326 pixels lógicos e uma grade de 48 colunas e 14 linhas. O teste seleciona a primeira linha do histórico e mantém o mesmo processo em primeiro plano enquanto o Weston alterna dez vezes entre os estados de janela normal e maximizada.

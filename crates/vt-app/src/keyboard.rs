@@ -254,6 +254,10 @@ impl AppState {
         self.clear_selection();
         self.scroll_history(isize::MIN);
         if let Some(session) = &mut self.active.session {
+            if session.dismiss_notice() {
+                self.batch = None;
+                self.dirty = true;
+            }
             if self.motion.enabled() {
                 self.effects.expect(session.screen(), bytes);
             }

@@ -471,7 +471,7 @@ impl AppState {
     fn prepare_grid(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         let grid = self.grid();
         if self.active.session.is_none() {
-            self.active = self.spawn_pane(0, grid.rows, grid.cols)?;
+            self.active = self.spawn_pane(0, grid.rows, grid.cols, None)?;
             #[cfg(feature = "e2e")]
             if self.probe.is_some() {
                 self.inject_test_input()?;

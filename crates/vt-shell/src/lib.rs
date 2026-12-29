@@ -528,7 +528,7 @@ impl Session {
             return None;
         }
         let prefix = s.contents_between(r, start, r, c);
-        let suffix = history.suffix(&prefix)?;
+        let suffix = history.suffix(&prefix, || self.cwd())?;
         (!self.busy()).then_some(suffix)
     }
 
@@ -540,6 +540,11 @@ impl Session {
     }
     pub fn take_notifications(&mut self) -> Vec<notify::Request> {
         std::mem::take(&mut self.parser.callbacks_mut().notifications.queue)
+    }
+    /// The user is typing, so they have seen the notice in the footer.
+    /// Returns whether there was one.
+    pub fn dismiss_notice(&mut self) -> bool {
+        !std::mem::take(&mut self.parser.callbacks_mut().status.notice).is_empty()
     }
     pub fn take_copies(&mut self) -> Copies {
         std::mem::take(&mut self.parser.callbacks_mut().copies)

@@ -28,7 +28,7 @@ Open **VulkanTerm** from the application menu or run `vulkanterm`. To update, in
 ## Features
 
 - **Terminal.** Run your shell with 10,000 lines of scrollback by default. Search with **Ctrl+Shift+F** or select text across wrapped lines.
-- **Tabs and split panes.** Open a [tab](docs/visual/tabs.png) with **Ctrl+Shift+T**. [Split the current pane](docs/visual/panes.png) to the right with **Ctrl+Shift+D** or down with **Ctrl+Shift+E**. Each pane has its own shell, scrollback, and status bar.
+- **Tabs and split panes.** Open a [tab](docs/visual/tabs.png) with **Ctrl+Shift+T**. [Split the current pane](docs/visual/panes.png) to the right with **Ctrl+Shift+D** or down with **Ctrl+Shift+E**. A new tab starts in your home folder and a split starts in the current one. Each pane has its own shell, scrollback, and status bar.
 - **Command palette.** Press **Ctrl+Shift+P** to [find commands](docs/visual/palette.png), switch themes, or manage panes.
 - **Themes.** Preview colors and materials with the arrow keys in the theme picker. Press **Enter** to save your choice.
 - **Shell integration.** Bash, Zsh, and Fish support a docked prompt and navigation between commands. Nushell uses its native integration. Bash and Zsh also support [command suggestions](#command-suggestions).
@@ -145,7 +145,7 @@ With Zsh, you can reload your prompt with `source ~/.zshrc`. VulkanTerm refreshe
 
 ### Command suggestions
 
-In Bash and Zsh, start typing a previous command in the input dock. The most recent matching command appears in dim text after the cursor. Press **→** to insert the suggested ending, then **Enter** to run it. Pressing Enter directly runs only what you typed.
+In Bash and Zsh, start typing a previous command in the input dock. The most recent matching command appears in dim text after the cursor. Press **→** to insert the suggested ending, then **Enter** to run it. Pressing Enter directly runs only what you typed. A `cd` command is suggested only if the folder exists from where you are.
 
 When history has no match, the dock can complete subcommands such as `git st` → `git status` and `docker compose bu` → `docker compose build`. The [built-in list](crates/vt-shell/src/completion/catalog.rs) covers Git, Homebrew, Docker, npm, GitHub CLI, Cargo, kubectl, uv, Terraform and OpenTofu. It runs locally without invoking those tools. The rankings and command names come from [MetalTerm](https://github.com/pioner92/metalterm/blob/6a4306a33ab287d359da516ded21c34d30b21791/crates/mt-core/src/completion.rs) under the [MIT license](crates/vt-shell/src/completion/LICENSE).
 

@@ -44,11 +44,13 @@ impl Session {
             root.join("shell"),
             format!(
                 r#"#!/bin/sh
+start=$PWD
 cd '{}'
 n=1; while ! mkdir pane$n 2>/dev/null; do n=$((n + 1)); done; cd pane$n
 stty raw -echo
 mkfifo output
 (while :; do cat output; done) &
+echo "$start" > start
 : > ready
 exec cat > input
 "#,

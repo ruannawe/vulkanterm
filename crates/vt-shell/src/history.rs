@@ -6,6 +6,7 @@ use std::{
     ffi::OsStr,
     fs::File,
     os::{fd::AsRawFd, unix::fs::FileExt},
+    path::{Path, PathBuf},
 };
 
 const LIMIT: usize = 256 * 1024;
@@ -20,10 +21,7 @@ pub(super) struct History {
 impl History {
     pub fn new(shell: &OsStr, cmd: &mut CommandBuilder) -> Option<Self> {
         cmd.env_remove("VT_HISTORY_SNAPSHOT");
-        if !matches!(
-            std::path::Path::new(shell).file_name()?.to_str()?,
-            "bash" | "zsh"
-        ) {
+        if !matches!(Path::new(shell).file_name()?.to_str()?, "bash" | "zsh") {
             return None;
         }
         let file = File::from(memfd_create(c"vt-history", MemFdCreateFlag::MFD_CLOEXEC).ok()?);
@@ -48,17 +46,38 @@ impl History {
             }
         }
     }
-    pub fn suffix(&self, prefix: &str) -> Option<&str> {
+    pub fn suffix(&self, prefix: &str, cwd: impl Fn() -> Option<PathBuf>) -> Option<&str> {
         if prefix.is_empty() || prefix.starts_with(char::is_whitespace) {
             return None;
         }
         self.recent
             .as_ref()?
             .iter()
-            .find_map(|line| line.strip_prefix(prefix).filter(|s| !s.is_empty()))
+            .filter(|line| line.len() > prefix.len() && line.starts_with(prefix))
+            .find(|line| !missing_directory(line, &cwd))
+            .map(|line| &line[prefix.len()..])
             .or_else(|| crate::completion::suffix(prefix))
     }
 }
+
+/// `cd` to a folder that does not exist from here. Anything the shell would
+/// expand is left alone.
+fn missing_directory(line: &str, cwd: impl Fn() -> Option<PathBuf>) -> bool {
+    let Some(target) = line.strip_prefix("cd ").map(str::trim_start) else {
+        return false;
+    };
+    let target = target
+        .split([' ', ';', '&', '|'])
+        .next()
+        .unwrap_or_default();
+    if target.is_empty() || target.starts_with(['-', '~']) || target.contains(SPECIAL) {
+        return false;
+    }
+    cwd().is_some_and(|dir| !dir.join(target).is_dir())
+}
+const SPECIAL: [char; 14] = [
+    '\\', '\'', '"', '$', '`', '*', '?', '[', '{', '(', ')', '<', '>', '!',
+];
 
 // fc -lr prints newest first. A following unnumbered line makes the
 // previous entry multiline, so discard that whole entry.
@@ -104,22 +123,40 @@ fn history_filters_private_multiline_and_control_characters() {
 }
 
 #[test]
+fn cd_is_only_suggested_where_the_folder_exists() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("info")).unwrap();
+    let history = |lines: &[&str]| History {
+        file: tempfile::tempfile().unwrap(),
+        recent: Some(lines.iter().map(|l| l.to_string()).collect()),
+    };
+    let here = || Some(dir.path().to_owned());
+    let recent = history(&["cd infra/", "cd info/ && ls"]);
+    assert_eq!(recent.suffix("cd inf", here), Some("o/ && ls"));
+    assert_eq!(recent.suffix("cd inf", || None), Some("ra/"));
+    assert_eq!(history(&["cd infra"]).suffix("cd inf", here), None);
+    for line in ["cd ~/infra", "cd $DIR/x", "cd 'a b'", "cd -", "echo infra"] {
+        assert_eq!(history(&[line]).suffix(&line[..3], here), Some(&line[3..]));
+    }
+}
+
+#[test]
 fn catalog_requires_shell_opt_in_and_yields_to_history() {
     let file = tempfile::tempfile().unwrap();
     let mut history = History { file, recent: None };
     history.refresh();
-    assert_eq!(history.suffix("git st"), None);
+    assert_eq!(history.suffix("git st", || None), None);
     history.file.write_all_at(b"VT1\n", 0).unwrap();
     history.refresh();
-    assert_eq!(history.suffix("git st"), Some("atus"));
-    assert_eq!(history.suffix(" git st"), None);
+    assert_eq!(history.suffix("git st", || None), Some("atus"));
+    assert_eq!(history.suffix(" git st", || None), None);
     history
         .file
         .write_all_at(b"   7* git stash list\n", 4)
         .unwrap();
     history.refresh();
-    assert_eq!(history.suffix("git st"), Some("ash list"));
+    assert_eq!(history.suffix("git st", || None), Some("ash list"));
     history.file.set_len(0).unwrap();
     history.refresh();
-    assert_eq!(history.suffix("git st"), None);
+    assert_eq!(history.suffix("git st", || None), None);
 }

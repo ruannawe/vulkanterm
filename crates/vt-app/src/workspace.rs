@@ -3,7 +3,7 @@ use smithay_client_toolkit::{
     reexports::calloop::{channel, RegistrationToken},
     seat::keyboard::Keysym,
 };
-use std::{collections::HashMap, io};
+use std::{collections::HashMap, io, path::PathBuf};
 use vt_shell::{PtyEvent, Session};
 
 #[derive(Default)]
@@ -256,7 +256,13 @@ impl Workspace {
     }
 }
 impl AppState {
-    pub fn spawn_pane(&mut self, id: usize, rows: u16, cols: u16) -> io::Result<Pane> {
+    pub fn spawn_pane(
+        &mut self,
+        id: usize,
+        rows: u16,
+        cols: u16,
+        dir: Option<PathBuf>,
+    ) -> io::Result<Pane> {
         let shell = if self.shell.command.is_empty() {
             std::env::var_os("SHELL")
                 .filter(|s| !s.is_empty())
@@ -265,12 +271,10 @@ impl AppState {
             self.shell.command.clone().into()
         };
         let (tx, rx) = channel::sync_channel(16);
-        let dir = self
-            .active
-            .session
-            .as_ref()
-            .and_then(Session::cwd)
-            .unwrap_or(std::env::current_dir()?);
+        let dir = match dir {
+            Some(dir) => dir,
+            None => std::env::current_dir()?,
+        };
         let mut session = Session::spawn_in(
             &shell,
             rows,
@@ -467,7 +471,15 @@ impl AppState {
             return;
         }
         let a = layout.iter().find(|(i, _)| *i == id).unwrap().1;
-        let pane = match self.spawn_pane(id, a.h, a.w) {
+        // A split continues the work in this folder. A new tab starts at home.
+        let dir = if split.is_some() {
+            self.active.session.as_ref().and_then(Session::cwd)
+        } else {
+            std::env::var_os("HOME")
+                .map(PathBuf::from)
+                .filter(|dir| dir.is_dir())
+        };
+        let pane = match self.spawn_pane(id, a.h, a.w, dir) {
             Ok(p) => p,
             Err(e) => {
                 tracing::warn!("new shell: {e}");
