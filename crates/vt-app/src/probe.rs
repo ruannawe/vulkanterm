@@ -296,10 +296,6 @@ impl crate::AppState {
                 assert_eq!(view.dock, Some(r));
                 assert_eq!(screen.contents_between(r, 0, r, c), "reload> printf a");
                 assert_eq!(session.status().completed, 3);
-                assert_eq!(
-                    session.status().command.split_whitespace().nth(1),
-                    Some("1")
-                );
                 eprintln!("reload dock verified");
             }
             "history-start" => self.send_input(b"printf a"),

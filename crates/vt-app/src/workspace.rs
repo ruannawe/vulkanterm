@@ -305,6 +305,7 @@ impl AppState {
                         };
                         let alt = s.screen().alternate_screen();
                         let old = s.status().prompts;
+                        let progress = s.status().progress;
                         let previous = s.sync_deadline();
                         s.process(&chunk);
                         let requests = s.take_notifications();
@@ -372,7 +373,7 @@ impl AppState {
                                 t.panes(Area::default()).iter().any(|(pid, _)| *pid == id)
                             }) {
                                 if t.focus != current {
-                                    if t.activity {
+                                    if t.activity && progress == s.status().progress {
                                         return;
                                     }
                                     t.activity = true;

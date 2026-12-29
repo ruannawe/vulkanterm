@@ -705,22 +705,18 @@ impl Effects {
 pub struct Footer {
     pub path: StatusField,
     pub repo: StatusField,
-    pub message: StatusField,
 }
 
 #[derive(Default)]
 pub struct StatusField {
     current: Option<String>,
-    previous: String,
     start: Option<Instant>,
 }
 impl StatusField {
     pub fn sample(&mut self, text: &str, span_ms: f32, motion: &Motion, now: Instant) -> f32 {
-        if self.current.as_deref() != Some(text) {
-            if let Some(old) = self.current.replace(text.to_owned()) {
-                self.previous = old;
-                self.start = Some(now);
-            }
+        if self.current.as_deref() != Some(text) && self.current.replace(text.to_owned()).is_some()
+        {
+            self.start = Some(now);
         }
         if let Some(start) = self.start {
             if motion.status_bar_animation == "on" && motion.enabled() {
@@ -731,12 +727,8 @@ impl StatusField {
                 }
             }
             self.start = None;
-            self.previous.clear();
         }
         1.
-    }
-    pub fn previous(&self) -> &str {
-        &self.previous
     }
 }
 
@@ -857,11 +849,9 @@ mod editing_tests {
         let t = Instant::now();
         assert_eq!(f.sample("a", 150., &m, t), 1.);
         assert!(f.sample("b", 150., &m, t) < 1.);
-        assert_eq!(f.previous(), "a");
         assert_eq!(f.sample("b", 150., &m, t + Duration::from_millis(200)), 1.);
         m.status_bar_animation = "off".into();
         assert_eq!(f.sample("c", 150., &m, t), 1.);
-        assert!(f.previous().is_empty());
     }
     #[test]
     fn deletion_needs_echo_and_expires() {

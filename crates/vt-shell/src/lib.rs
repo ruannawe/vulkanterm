@@ -48,24 +48,15 @@ struct Hooks {
     status: Status,
     started: Option<std::time::Instant>,
 }
-impl Hooks {
-    fn notify(&mut self, note: notify::Notification) {
-        if let Some(text) = self.notifications.show(note) {
-            self.status.notice = text;
-        }
-    }
-}
 #[derive(Default, Debug, Clone)]
 pub struct Status {
     pub directory: String,
-    pub command: String,
     pub prompts: u64,
     pub editing: bool,
     /// The shell requested another line via its secondary prompt.
     pub continuation: bool,
     pub completed: usize,
     pub progress: Option<u8>,
-    pub notice: String,
     pub title: String,
 }
 impl vt100::Callbacks for Hooks {
@@ -106,9 +97,6 @@ impl vt100::Callbacks for Hooks {
             self.copies.clipboard = Some(text);
         }
     }
-    fn audible_bell(&mut self, _: &mut Screen) {
-        self.status.notice = "BEL".into();
-    }
     fn unhandled_osc(&mut self, screen: &mut Screen, params: &[&[u8]]) {
         let clean = |s: &[u8]| {
             String::from_utf8_lossy(s)
@@ -125,32 +113,23 @@ impl vt100::Callbacks for Hooks {
                 self.status.editing = false;
                 self.status.continuation = false;
                 self.started.get_or_insert_with(std::time::Instant::now);
-                self.status.command = "Running".into();
             }
             [b"133", b"D", rest @ ..] => {
                 if self.started.is_some() {
                     self.status.completed += 1;
                 }
-                let code = rest.first().map(|s| clean(s)).unwrap_or_default();
-                if let Some(t) = self.started {
+                if let Some(t) = self.started.take() {
                     screen.finish_prompt(
-                        code == "0",
+                        rest.first().is_some_and(|&code| code == b"0"),
                         t.elapsed().as_millis().min(u32::MAX as u128) as u32,
                     );
                 }
-                let duration = self
-                    .started
-                    .take()
-                    .map(|t| format!(" {:.2}s", t.elapsed().as_secs_f32()))
-                    .unwrap_or_default();
-                self.status.command = format!("Exit {code}{duration}");
             }
             [b"133", b"A", ..] => {
                 self.status.editing = true;
                 self.status.continuation = false;
                 self.status.prompts += 1;
                 screen.mark_prompt();
-                self.status.notice.clear();
             }
             [b"133", b"B", b"k=s", ..] => {
                 self.status.continuation = true;
@@ -163,7 +142,7 @@ impl vt100::Callbacks for Hooks {
             }
             [b"9", message @ ..] => {
                 let title = notify::clean(&String::from_utf8_lossy(&message.join(&b';')), 1024);
-                self.notify(notify::Notification {
+                self.notifications.show(notify::Notification {
                     title,
                     ..Default::default()
                 });
@@ -171,7 +150,7 @@ impl vt100::Callbacks for Hooks {
             [b"777", b"notify", title, body @ ..] => {
                 let text = |s: &[u8]| notify::clean(&String::from_utf8_lossy(s), 1024);
                 let (title, body) = (text(title), text(&body.join(&b';')));
-                self.notify(notify::Notification {
+                self.notifications.show(notify::Notification {
                     title,
                     body,
                     ..Default::default()
@@ -179,12 +158,8 @@ impl vt100::Callbacks for Hooks {
             }
             [b"99", metadata, payload @ ..] => {
                 let payload = payload.join(&b';');
-                if let Some(text) = self
-                    .notifications
-                    .osc99(metadata, &payload, &mut self.replies)
-                {
-                    self.status.notice = text;
-                }
+                self.notifications
+                    .osc99(metadata, &payload, &mut self.replies);
             }
             _ => {}
         }
@@ -541,11 +516,6 @@ impl Session {
     pub fn take_notifications(&mut self) -> Vec<notify::Request> {
         std::mem::take(&mut self.parser.callbacks_mut().notifications.queue)
     }
-    /// The user is typing, so they have seen the notice in the footer.
-    /// Returns whether there was one.
-    pub fn dismiss_notice(&mut self) -> bool {
-        !std::mem::take(&mut self.parser.callbacks_mut().status.notice).is_empty()
-    }
     pub fn take_copies(&mut self) -> Copies {
         std::mem::take(&mut self.parser.callbacks_mut().copies)
     }
@@ -901,10 +871,8 @@ mod tests {
         let mut p = vt100::Parser::new_with_callbacks(5, 20, 0, Hooks::default());
         p.process(b"\x1b]7;file:///tmp\x07\x1b]133;C\x07\x1b]9;hello\x07\x1b]9;4;1;42\x07\x1b]133;D;1\x07");
         let st = &p.callbacks().status;
-        assert_eq!(st.notice, "hello");
         assert_eq!(st.progress, Some(42));
         assert_eq!(st.directory, "/tmp");
-        assert!(st.command.starts_with("Exit 1 "));
         let queue = std::mem::take(&mut p.callbacks_mut().notifications.queue);
         assert!(matches!(&queue[..], [notify::Request::Show(n)] if n.title == "hello"));
 

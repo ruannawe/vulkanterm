@@ -857,7 +857,6 @@ impl AppState {
                 let fill = mix(bg, fg, 0.105);
                 ui.rect([left, 10, width, 35], 10, fill, 255);
                 ui.rect([left, 30, width, 14], 0, fill, 255);
-                ui.rect([left + slide, 43, width, 2], 0, ui.accent, 255);
             }
             let color = if active {
                 ui.accent
@@ -873,6 +872,13 @@ impl AppState {
                 &self.ws.hidden[&pane_id]
             };
             let tab_status = tab_pane.session.as_ref().unwrap().display_status();
+            if let Some(percent) = tab_status.progress {
+                let done = width * i32::from(percent) / 100;
+                ui.rect([left, 43, width, 2], 0, ui.line, 255);
+                ui.rect([left, 43, done, 2], 0, ui.accent, 255);
+            } else if active {
+                ui.rect([left + slide, 43, width, 2], 0, ui.accent, 255);
+            }
             let fallback = if !tab_status.title.is_empty() {
                 tab_status.title.clone()
             } else {
@@ -980,23 +986,12 @@ impl AppState {
                     };
                 }
             }
-            let screen = s.display_screen();
+            // Like Metalterm, the footer only describes the session.
             let message = if pane.exited {
-                "Session ended · Ctrl+Shift+W".into()
-            } else if screen.scrollback() > 0 {
-                format!("↑ {}", screen.scrollback())
-            } else if let Some(n) = status.progress {
-                format!("{n}%")
-            } else if !status.notice.is_empty() {
-                status.notice.clone()
-            } else if !status.command.is_empty() && view.dock.is_none() {
-                status.command.clone()
-            } else if view.dock.is_some() {
-                String::new()
+                fit("Session ended · Ctrl+Shift+W", w / 2)
             } else {
-                format!("{} × {}", screen.size().1, screen.size().0)
+                String::new()
             };
-            let message = fit(&message, w / 2);
             let right = w - 16 - message.chars().count() as i32 * 8;
             if let Some(link) = self.hover.as_ref().filter(|l| l.pane == id) {
                 ui.text(left + 16, baseline, w - 32, &link.url, ui.accent);
@@ -1010,11 +1005,7 @@ impl AppState {
                 let (parent, name) = footer_path(&path, (path_w / 8) as usize);
                 let path_t = pane.footer.path.sample(&path, 320., &self.motion, now);
                 let repo_t = pane.footer.repo.sample(&pane.repo, 380., &self.motion, now);
-                let msg_t = pane
-                    .footer
-                    .message
-                    .sample(&message, 380., &self.motion, now);
-                self.footer_active |= path_t < 1. || repo_t < 1. || msg_t < 1.;
+                self.footer_active |= path_t < 1. || repo_t < 1.;
                 let start = left + 18 - ((1. - path_t) * 10.).round() as i32;
                 let name_x = start + parent.width() as i32 * 8;
                 ui.text(
@@ -1042,34 +1033,7 @@ impl AppState {
                         mix(bg, role(7, [143, 168, 150]), repo_t),
                     );
                 }
-                if msg_t < 1. {
-                    let old = pane.footer.message.previous();
-                    let width = (old.width() as i32 * 8).min(w - right - 16);
-                    ui.text(
-                        left + w - 16 - width,
-                        baseline - (msg_t * 7.).round() as i32,
-                        width,
-                        old,
-                        mix(bg, ui.dim, 1. - msg_t),
-                    );
-                }
-                ui.text(
-                    left + right,
-                    baseline + ((1. - msg_t) * 7.).round() as i32,
-                    w - right,
-                    &message,
-                    mix(
-                        bg,
-                        if message.starts_with("Exit 0") {
-                            role(7, [143, 168, 150])
-                        } else if message.starts_with("Exit ") {
-                            role(6, [212, 130, 111])
-                        } else {
-                            ui.dim
-                        },
-                        msg_t,
-                    ),
-                );
+                ui.text(left + right, baseline, w - right, &message, ui.dim);
             }
             ui.dim = dim;
         }

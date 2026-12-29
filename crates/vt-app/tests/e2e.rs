@@ -774,7 +774,9 @@ fn wait_frame(app: &mut Process, out: &Path, label: &str) -> String {
     wait_for(label, || {
         assert!(app.0.try_wait().unwrap().is_none(), "see {out:?}");
         let frames = fs::read_to_string(&log).unwrap();
-        if let Some(value) = frames.lines().find_map(|l| l.strip_prefix(label)) {
+        // The app may still be writing the last line.
+        let complete = frames.rfind('\n').map_or("", |end| &frames[..end]);
+        if let Some(value) = complete.lines().find_map(|l| l.strip_prefix(label)) {
             result = value.to_owned();
             return true;
         }

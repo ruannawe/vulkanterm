@@ -120,22 +120,14 @@ pub struct Notifications {
 }
 
 impl Notifications {
-    /// Returns the text that summarizes the notification in the footer.
-    pub fn show(&mut self, mut note: Notification) -> Option<String> {
+    pub fn show(&mut self, mut note: Notification) {
         if note.title.trim().is_empty() {
             note.title = take(&mut note.body);
         }
         if note.title.trim().is_empty() {
-            return None;
+            return;
         }
-        let text = if note.body.is_empty() {
-            &note.title
-        } else {
-            &note.body
-        };
-        let summary = clean(&text.replace('\n', " "), 256);
         self.push(Request::Show(Box::new(note)));
-        Some(summary)
     }
 
     fn push(&mut self, request: Request) {
@@ -145,12 +137,7 @@ impl Notifications {
         }
     }
 
-    pub fn osc99(
-        &mut self,
-        metadata: &[u8],
-        payload: &[u8],
-        replies: &mut Vec<u8>,
-    ) -> Option<String> {
+    pub fn osc99(&mut self, metadata: &[u8], payload: &[u8], replies: &mut Vec<u8>) {
         let metadata = String::from_utf8_lossy(metadata);
         let keys = || metadata.split(':').filter_map(|part| part.split_once('='));
         let last = |key: &str| {
@@ -178,16 +165,16 @@ impl Notifications {
                     )
                     .bytes(),
                 );
-                return None;
+                return;
             }
-            "close" | "alive" if id.is_empty() => return None,
+            "close" | "alive" if id.is_empty() => return,
             "close" => {
                 self.push(Request::Close(id));
-                return None;
+                return;
             }
             "alive" => {
                 self.push(Request::Alive(id));
-                return None;
+                return;
             }
             _ => Payload::Unsupported,
         };
@@ -203,7 +190,7 @@ impl Notifications {
         draft.push(kind, last("e") == Some("1"), payload);
         if last("d") == Some("0") {
             self.draft = Some(draft);
-            return None;
+            return;
         }
         draft.commit();
         self.show(draft.note)
