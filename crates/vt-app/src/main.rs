@@ -7,6 +7,7 @@ mod ime;
 mod keyboard;
 mod links;
 mod motion;
+mod notify;
 mod overlay;
 mod pointer;
 #[cfg(feature = "e2e")]
@@ -27,6 +28,7 @@ use smithay_client_toolkit::{
     reexports::{
         calloop::{EventLoop, LoopHandle},
         calloop_wayland_source::WaylandSource,
+        csd_frame::WindowState,
         protocols::wp::{
             fractional_scale::v1::client::{
                 wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
@@ -72,16 +74,7 @@ fn main() {
         if !std::io::stderr().is_terminal()
             && std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some()
         {
-            let _ = std::process::Command::new("notify-send")
-                .args([
-                    "--app-name=VulkanTerm",
-                    "--",
-                    "VulkanTerm",
-                    &err.to_string(),
-                ])
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .spawn();
+            notify::report_failure(&err.to_string());
         }
         std::process::exit(1);
     }
@@ -229,6 +222,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         key_layout: Default::default(),
         suggestion: None,
 
+        notifier: Default::default(),
+        activation: notify::bind_activation(&globals, &qh),
+        suspended: false,
+        focus_target: None,
+
         batch: None,
         restore_size: None,
         logical_width: config.window.width.max(1),
@@ -262,6 +260,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             .map(|t| t.saturating_duration_since(std::time::Instant::now()));
         event_loop.dispatch(timeout, &mut app)?;
         app.expire_sync();
+        app.sync_focus();
 
         if !app.exit {
             app.render_if_needed();
@@ -334,6 +333,13 @@ struct AppState {
     mods: Modifiers,
     key_layout: keyboard::KeyLayout,
     suggestion: Option<(usize, String)>,
+
+    notifier: notify::Notifier,
+    activation: Option<smithay_client_toolkit::activation::ActivationState>,
+    /// The compositor says that no part of the window is visible.
+    suspended: bool,
+    /// Pane last told that it has keyboard focus.
+    focus_target: Option<usize>,
 
     batch: Option<(grid::Grid, TextBatch)>,
     restore_size: Option<(u32, u32)>,
@@ -662,6 +668,7 @@ impl WindowHandler for AppState {
         configure: WindowConfigure,
         _serial: u32,
     ) {
+        self.suspended = configure.state.contains(WindowState::SUSPENDED);
         let frame = chrome::Frame::from_configure(&configure);
         if self.frame != frame {
             self.frame = frame;

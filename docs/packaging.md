@@ -14,7 +14,7 @@ Os [comandos de instalação](../README.md#install) usam um arquivo local. O [wo
 
 O [`test.sh`](../packaging/test.sh) instala, executa e remove os pacotes em contêineres, em paralelo. O CI executa `--version` e `--list-themes` após cada instalação, verifica os avisos das dependências e testa a remoção. Os [testes gráficos](e2e.md) usam Weston e Sway separadamente. Ainda falta abrir pelo menu e testar os drivers reais nas distribuições de destino.
 
-Os pacotes instalam o executável, o lançador, o ícone e os avisos de licença. O driver Vulkan depende da GPU e deve estar disponível no sistema. Sem Wayland acessível ou quando a inicialização do Vulkan falha, o programa sai com código 1 e explica o problema em inglês na saída de erro. Pelo menu, tenta também usar `notify-send` se a sessão oferecer D-Bus. Para diagnosticar, execute `vulkanterm` em um terminal. As opções de consulta funcionam sem ambiente gráfico.
+Os pacotes instalam o executável, o lançador, o ícone e os avisos de licença. O driver Vulkan depende da GPU e deve estar disponível no sistema. Sem Wayland acessível ou quando a inicialização do Vulkan falha, o programa sai com código 1 e explica o problema em inglês na saída de erro. Pelo menu, tenta também enviar uma notificação se a sessão oferecer D-Bus. Para diagnosticar, execute `vulkanterm` em um terminal. As opções de consulta funcionam sem ambiente gráfico.
 
 ## Publicar uma nova versão
 

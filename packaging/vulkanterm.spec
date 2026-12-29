@@ -10,7 +10,6 @@ URL:            https://github.com/ruannawe/vulkanterm
 # The Vulkan loader is opened dynamically, so rpmbuild cannot detect it.
 Requires:       libvulkan.so.1()(64bit)
 Recommends:     xdg-utils
-Recommends:     /usr/bin/notify-send
 
 %description
 A native terminal emulator for Linux with tabs and split panes.

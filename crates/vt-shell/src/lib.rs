@@ -4,22 +4,8 @@ mod completion;
 mod history;
 mod integration;
 pub mod kitty;
+pub mod notify;
 pub use colors::{Colors, Palette};
-
-/// High-level semantic events extracted from the PTY stream (Phase 2).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum OscEvent {
-    /// OSC 133 prompt start (`A`).
-    PromptStart,
-    /// OSC 133 command start (`B`).
-    CommandStart,
-    /// OSC 133 command execution start (`C`).
-    CommandExecuted,
-    /// OSC 133 command finished (`D`) with optional exit code.
-    CommandFinished { exit_code: Option<i32> },
-    /// OSC 9 / OSC 777 desktop notification.
-    Notification { title: Option<String>, body: String },
-}
 
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
 use std::time::{Duration, Instant};
@@ -48,8 +34,17 @@ struct Hooks {
     colors: Colors,
     title: Option<String>,
     replies: Vec<u8>,
+    notifications: notify::Notifications,
+    focus_events: bool,
     status: Status,
     started: Option<std::time::Instant>,
+}
+impl Hooks {
+    fn notify(&mut self, note: notify::Notification) {
+        if let Some(text) = self.notifications.show(note) {
+            self.status.notice = text;
+        }
+    }
 }
 #[derive(Default, Debug, Clone)]
 pub struct Status {
@@ -67,6 +62,7 @@ pub struct Status {
 impl vt100::Callbacks for Hooks {
     fn hard_reset(&mut self) {
         self.keyboards = Default::default();
+        self.focus_events = false;
     }
     fn synchronized_output(&mut self, screen: &Screen, enabled: bool) {
         if !enabled {
@@ -139,7 +135,31 @@ impl vt100::Callbacks for Hooks {
             [b"9", b"4", _, percent, ..] => {
                 self.status.progress = clean(percent).parse::<u8>().ok().filter(|&n| n <= 100)
             }
-            [b"9", msg] | [b"777", b"notify", _, msg] => self.status.notice = clean(msg),
+            [b"9", message @ ..] => {
+                let title = notify::clean(&String::from_utf8_lossy(&message.join(&b';')), 1024);
+                self.notify(notify::Notification {
+                    title,
+                    ..Default::default()
+                });
+            }
+            [b"777", b"notify", title, body @ ..] => {
+                let text = |s: &[u8]| notify::clean(&String::from_utf8_lossy(s), 1024);
+                let (title, body) = (text(title), text(&body.join(&b';')));
+                self.notify(notify::Notification {
+                    title,
+                    body,
+                    ..Default::default()
+                });
+            }
+            [b"99", metadata, payload @ ..] => {
+                let payload = payload.join(&b';');
+                if let Some(text) = self
+                    .notifications
+                    .osc99(metadata, &payload, &mut self.replies)
+                {
+                    self.status.notice = text;
+                }
+            }
             _ => {}
         }
     }
@@ -168,6 +188,12 @@ impl vt100::Callbacks for Hooks {
                     .extend(format!("\x1b[?{}u", stack.flags()).bytes()),
                 Some(op @ (b'>' | b'<' | b'=')) => stack.update(op, params),
                 _ => {}
+            }
+            return;
+        }
+        if i == Some(b'?') && j.is_none() && matches!(c, 'h' | 'l') {
+            if params.contains(&&[1004][..]) {
+                self.focus_events = c == 'h';
             }
             return;
         }
@@ -485,6 +511,15 @@ impl Session {
         let title = hooks.title.take()?;
         hooks.status.title.clone_from(&title);
         Some(title)
+    }
+    pub fn take_notifications(&mut self) -> Vec<notify::Request> {
+        std::mem::take(&mut self.parser.callbacks_mut().notifications.queue)
+    }
+    /// Tell programs that asked for it (DECSET 1004) whether they have keyboard focus.
+    pub fn report_focus(&mut self, focused: bool) {
+        if self.parser.callbacks().focus_events {
+            let _ = self.input.send(if focused { b"\x1b[I" } else { b"\x1b[O" });
+        }
     }
     pub fn status(&self) -> &Status {
         &self.parser.callbacks().status
@@ -836,6 +871,21 @@ mod tests {
         assert_eq!(st.progress, Some(42));
         assert_eq!(st.directory, "/tmp");
         assert!(st.command.starts_with("Exit 1 "));
+        let queue = std::mem::take(&mut p.callbacks_mut().notifications.queue);
+        assert!(matches!(&queue[..], [notify::Request::Show(n)] if n.title == "hello"));
+
+        p.process(b"\x1b]777;notify;Build;done; 2 warnings\x1b\\\x1b]9;a;b\x07\x1b]777;precmd\x07");
+        let shown: Vec<_> = p
+            .callbacks()
+            .notifications
+            .queue
+            .iter()
+            .map(|r| match r {
+                notify::Request::Show(n) => (n.title.as_str(), n.body.as_str()),
+                r => panic!("{r:?}"),
+            })
+            .collect();
+        assert_eq!(shown, [("Build", "done; 2 warnings"), ("a;b", "")]);
     }
     #[test]
     fn alternate_scroll_can_be_queried_disabled_and_reset() {

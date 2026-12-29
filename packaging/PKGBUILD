@@ -9,7 +9,6 @@ license=('MIT OR Apache-2.0')
 depends=('glibc' 'libgcc' 'wayland' 'libxkbcommon' 'vulkan-icd-loader')
 optdepends=('vulkan-driver: Vulkan support for your GPU'
             'ttf-dejavu: monospace font'
-            'libnotify: desktop error notifications'
             'xdg-utils: open links')
 options=('!debug' '!strip')
 

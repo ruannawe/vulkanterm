@@ -35,9 +35,10 @@ start clippy env CARGO_TARGET_DIR=target/clippy \
 start unit cargo test --locked --release --workspace
 report format clippy unit
 
-# The Sway test uses the binary without instrumentation, so it runs before the e2e build.
+# The Sway tests use the binary without instrumentation, so they run before the e2e build.
 start sway cargo test --locked --release -p vulkanterm --test ime -- --ignored
-report sway
+start notify cargo test --locked --release -p vulkanterm --test notify -- --ignored
+report sway notify
 start wayland "${e2e[@]}" --ignored --test-threads=4 --skip wayland_vulkan
 report wayland
 start performance "${e2e[@]}" --ignored --exact wayland_vulkan

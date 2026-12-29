@@ -21,11 +21,11 @@ vt-shell.workspace = true
 vt-ui.workspace = true
 
 xkbcommon = "0.7"
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
 smithay-client-toolkit.workspace = true
 wayland-client.workspace = true
 wayland-protocols.workspace = true
 serde.workspace = true
-thiserror.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 

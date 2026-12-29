@@ -144,6 +144,11 @@ impl Tab {
             name: String::new(),
         }
     }
+    fn contains(&self, id: usize) -> bool {
+        self.panes(Area::default())
+            .iter()
+            .any(|(pane, _)| *pane == id)
+    }
     fn panes(&self, area: Area) -> Vec<(usize, Area)> {
         let mut result = vec![];
         self.root.layout(area, &mut result);
@@ -215,6 +220,11 @@ impl Workspace {
         if end {
             self.drag = None
         }
+    }
+    /// Whether the current tab displays this pane.
+    pub fn shows(&self, id: usize) -> bool {
+        let tab = &self.tabs[self.index];
+        tab.focus == id || (!tab.zoom && tab.contains(id))
     }
     pub fn toggle_bar(&mut self) {
         self.local = !self.local;
@@ -293,6 +303,13 @@ impl AppState {
                         let old = s.status().prompts;
                         let previous = s.sync_deadline();
                         s.process(&chunk);
+                        let requests = s.take_notifications();
+                        if !requests.is_empty() {
+                            // Deliver after this pane is no longer borrowed.
+                            state
+                                .handle
+                                .insert_idle(move |state| state.notify(id, requests));
+                        }
                         let deadline = s.sync_deadline();
                         if let Some(until) = deadline {
                             state.next_sync =
@@ -551,6 +568,16 @@ impl AppState {
             self.active.overlay = Default::default();
             self.invalidate_grid();
         }
+    }
+    /// Switch to the tab that holds this pane. Returns false if it was closed.
+    pub fn reveal_pane(&mut self, id: usize) -> bool {
+        let Some(index) = self.ws.tabs.iter().position(|t| t.contains(id)) else {
+            return false;
+        };
+        if id != self.ws.id() {
+            self.activate(index, id);
+        }
+        true
     }
     pub fn focus_tab(&mut self, index: usize) {
         self.activate(index, self.ws.tabs[index].focus);

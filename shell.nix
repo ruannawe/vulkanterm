@@ -19,6 +19,7 @@ pkgs.mkShell {
     sway-unwrapped
     wl-clipboard
     wtype
+    dbus
     vim
     vttest
     less

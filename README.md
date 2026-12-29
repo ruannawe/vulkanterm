@@ -194,6 +194,18 @@ Ctrl+C and Ctrl+D reach the running program. With a non-Latin keyboard layout, C
 
 Applications can enable the Kitty keyboard protocol to distinguish Ctrl+Enter from Enter and Escape from the start of an escape sequence. VulkanTerm supports disambiguation (1), alternate keys (4) and associated text (16). Each pane keeps separate settings for its main and alternate screens. Shell input stays unchanged until a program opts in.
 
+### Desktop notifications
+
+Programs can send desktop notifications with OSC 9, OSC 777 or the [Kitty notification protocol](https://sw.kovidgoyal.net/kitty/desktop-notifications/) (OSC 99). To try it:
+
+```sh
+printf '\033]777;notify;Build finished;No warnings\033\\'
+```
+
+VulkanTerm talks to the notification service of your desktop over D-Bus, so it needs no helper program. Clicking a notification returns to the tab and pane that sent it, if the compositor allows it. OSC 99 also supports updates, buttons, urgency, expiry and notifications shown only while you are looking elsewhere. Images sent by programs are ignored. Programs can also ask to be told when their pane gains or loses keyboard focus (DECSET 1004).
+
+Claude Code sends notifications only to terminals it recognizes. To turn them on in VulkanTerm, open `/config` in Claude Code and set **Local notifications** to Kitty.
+
 ### Synchronized output
 
 Programs can group screen updates with DECSET 2026. Each pane keeps its previous contents visible while the program draws. Cursor and mode queries still reflect the live state. If the program leaves the update open, VulkanTerm releases it after 150 ms. No configuration is required.

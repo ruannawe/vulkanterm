@@ -27,7 +27,7 @@ Section: x11
 Priority: optional
 Homepage: https://github.com/ruannawe/vulkanterm
 Depends: ${deps#shlibs:Depends=}, libvulkan1
-Recommends: fonts-dejavu-core, libnotify-bin, xdg-utils
+Recommends: fonts-dejavu-core, xdg-utils
 Description: Wayland terminal rendered with Vulkan
  A native terminal emulator for Linux with tabs and split panes.
  Requires a Wayland compositor and a Vulkan driver.
