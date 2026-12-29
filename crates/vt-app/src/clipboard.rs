@@ -4,10 +4,21 @@ use smithay_client_toolkit::{
         data_device::{DataDevice, DataDeviceHandler},
         data_offer::{DataOfferHandler, DragOffer},
         data_source::{CopyPasteSource, DataSourceHandler},
-        DataDeviceManagerState, WritePipe,
+        DataDeviceManagerState, ReadPipe, WritePipe,
     },
-    delegate_data_device,
-    reexports::calloop::PostAction,
+    delegate_data_device, delegate_primary_selection,
+    primary_selection::{
+        device::{PrimarySelectionDevice, PrimarySelectionDeviceHandler},
+        selection::{PrimarySelectionSource, PrimarySelectionSourceHandler},
+        PrimarySelectionManagerState,
+    },
+    reexports::{
+        calloop::PostAction,
+        protocols::wp::primary_selection::zv1::client::{
+            zwp_primary_selection_device_v1::ZwpPrimarySelectionDeviceV1,
+            zwp_primary_selection_source_v1::ZwpPrimarySelectionSourceV1,
+        },
+    },
 };
 use std::{
     io::{Read, Write},
@@ -34,6 +45,27 @@ pub struct Clipboard {
     pub manager: Option<DataDeviceManagerState>,
     pub device: Option<DataDevice>,
     source: Option<(CopyPasteSource, Arc<str>)>,
+    /// Text selected with the mouse, pasted with the middle button.
+    pub primary_manager: Option<PrimarySelectionManagerState>,
+    pub primary_device: Option<PrimarySelectionDevice>,
+    primary_source: Option<(PrimarySelectionSource, Arc<str>)>,
+    /// Latest input event, which the compositor requires before a program can copy.
+    pub serial: u32,
+    /// Programs may copy with OSC 52.
+    pub osc52: bool,
+}
+
+fn text_format(types: &[String]) -> Option<&'static str> {
+    FORMATS.into_iter().find(|f| types.iter().any(|t| t == f))
+}
+
+fn send(text: &Arc<str>, mime: &str, mut pipe: WritePipe) {
+    if FORMATS.contains(&mime) {
+        let text = Arc::clone(text);
+        std::thread::spawn(move || {
+            let _ = pipe.write_all(text.as_bytes());
+        });
+    }
 }
 
 impl Clipboard {
@@ -41,14 +73,18 @@ impl Clipboard {
         self.device
             .as_ref()
             .and_then(|d| d.data().selection_offer())
-            .is_some_and(|offer| {
-                offer.with_mime_types(|types| FORMATS.iter().any(|f| types.iter().any(|t| t == f)))
-            })
+            .is_some_and(|offer| offer.with_mime_types(text_format).is_some())
     }
 
-    pub fn new(manager: Option<DataDeviceManagerState>) -> Self {
+    pub fn new(
+        manager: Option<DataDeviceManagerState>,
+        primary_manager: Option<PrimarySelectionManagerState>,
+        osc52: bool,
+    ) -> Self {
         Self {
             manager,
+            primary_manager,
+            osc52,
             ..Self::default()
         }
     }
@@ -74,25 +110,53 @@ fn paste_bytes(text: &str, bracketed: bool) -> Vec<u8> {
 }
 
 impl AppState {
-    pub fn copy_selection(&mut self, serial: u32) {
+    /// Returns whether there was anything to copy.
+    pub fn copy_selection(&mut self, serial: u32) -> bool {
         let Some(session) = &self.active.session else {
+            return false;
+        };
+        let text = self.active.selection.text(session.screen());
+        let Some(text) = text.filter(|t| !t.is_empty()) else {
+            return false;
+        };
+        self.set_clipboard(text.into(), serial);
+        true
+    }
+
+    /// Copies requested by a program with OSC 52.
+    pub fn program_copy(&mut self, copies: vt_shell::Copies) {
+        if !self.clipboard.osc52 {
+            return;
+        }
+        let serial = self.clipboard.serial;
+        if let Some(text) = copies.clipboard {
+            self.set_clipboard(text.into(), serial);
+        }
+        if let Some(text) = copies.primary {
+            self.set_primary(text.into(), serial);
+        }
+    }
+
+    pub fn set_primary(&mut self, text: Arc<str>, serial: u32) {
+        let (Some(manager), Some(device)) = (
+            &self.clipboard.primary_manager,
+            &self.clipboard.primary_device,
+        ) else {
             return;
         };
-        let Some(text) = self
-            .active
-            .selection
-            .text(session.screen())
-            .filter(|t| !t.is_empty())
-        else {
-            return;
-        };
+        let source = manager.create_selection_source(&self.qh, FORMATS);
+        source.set_selection(device, serial);
+        self.clipboard.primary_source = Some((source, text));
+    }
+
+    fn set_clipboard(&mut self, text: Arc<str>, serial: u32) {
         let (Some(manager), Some(device)) = (&self.clipboard.manager, &self.clipboard.device)
         else {
             return;
         };
         let source = manager.create_copy_paste_source(&self.qh, FORMATS);
         source.set_selection(device, serial);
-        self.clipboard.source = Some((source, text.into()));
+        self.clipboard.source = Some((source, text));
     }
 
     pub fn paste_text(&mut self, text: &str) {
@@ -111,20 +175,25 @@ impl AppState {
     }
 
     pub fn request_paste(&mut self) {
-        let Some(offer) = self
-            .clipboard
-            .device
-            .as_ref()
-            .and_then(|d| d.data().selection_offer())
-        else {
-            return;
-        };
-        let Some(format) = offer
-            .with_mime_types(|types| FORMATS.into_iter().find(|f| types.iter().any(|t| t == f)))
-        else {
-            return;
-        };
-        let Ok(pipe) = offer.receive(format.to_owned()) else {
+        let device = self.clipboard.device.as_ref();
+        let offer = device.and_then(|d| d.data().selection_offer());
+        self.paste_from(offer.and_then(|o| {
+            let format = o.with_mime_types(text_format)?;
+            o.receive(format.to_owned()).ok()
+        }));
+    }
+
+    pub fn paste_primary(&mut self) {
+        let device = self.clipboard.primary_device.as_ref();
+        let offer = device.and_then(|d| d.data().selection_offer());
+        self.paste_from(offer.and_then(|o| {
+            let format = o.with_mime_types(text_format)?;
+            o.receive(format.to_owned()).ok()
+        }));
+    }
+
+    fn paste_from(&mut self, pipe: Option<ReadPipe>) {
+        let Some(pipe) = pipe else {
             return;
         };
         let target = self.ws.id();
@@ -177,18 +246,13 @@ impl DataSourceHandler for AppState {
         _: &QueueHandle<Self>,
         source: &WlDataSource,
         mime: String,
-        mut pipe: WritePipe,
+        pipe: WritePipe,
     ) {
-        let Some((owner, text)) = &self.clipboard.source else {
-            return;
-        };
-        if source != owner.inner() || !FORMATS.contains(&mime.as_str()) {
-            return;
+        if let Some((owner, text)) = &self.clipboard.source {
+            if source == owner.inner() {
+                send(text, &mime, pipe);
+            }
         }
-        let text = Arc::clone(text);
-        std::thread::spawn(move || {
-            let _ = pipe.write_all(text.as_bytes());
-        });
     }
     fn cancelled(&mut self, _: &Connection, _: &QueueHandle<Self>, source: &WlDataSource) {
         if self
@@ -259,6 +323,44 @@ impl DataOfferHandler for AppState {
     }
 }
 delegate_data_device!(AppState);
+
+impl PrimarySelectionDeviceHandler for AppState {
+    fn selection(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &ZwpPrimarySelectionDeviceV1,
+    ) {
+    }
+}
+impl PrimarySelectionSourceHandler for AppState {
+    fn send_request(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        source: &ZwpPrimarySelectionSourceV1,
+        mime: String,
+        pipe: WritePipe,
+    ) {
+        if let Some((owner, text)) = &self.clipboard.primary_source {
+            if source == owner.inner() {
+                send(text, &mime, pipe);
+            }
+        }
+    }
+    fn cancelled(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        source: &ZwpPrimarySelectionSourceV1,
+    ) {
+        let current = self.clipboard.primary_source.as_ref();
+        if current.is_some_and(|(s, _)| s.inner() == source) {
+            self.clipboard.primary_source = None;
+        }
+    }
+}
+delegate_primary_selection!(AppState);
 
 #[cfg(test)]
 mod tests {

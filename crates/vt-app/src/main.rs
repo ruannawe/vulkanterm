@@ -25,6 +25,7 @@ use smithay_client_toolkit::{
     delegate_compositor, delegate_output, delegate_registry, delegate_xdg_shell,
     delegate_xdg_window,
     output::{OutputHandler, OutputState},
+    primary_selection::PrimarySelectionManagerState,
     reexports::{
         calloop::{EventLoop, LoopHandle},
         calloop_wayland_source::WaylandSource,
@@ -216,8 +217,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         wheel: Default::default(),
         clicks: None,
         hover: None,
+        autoscroll: None,
         mouse_button: None,
-        clipboard: clipboard::Clipboard::new(DataDeviceManagerState::bind(&globals, &qh).ok()),
+        clipboard: clipboard::Clipboard::new(
+            DataDeviceManagerState::bind(&globals, &qh).ok(),
+            PrimarySelectionManagerState::bind(&globals, &qh).ok(),
+            config.clipboard.osc52 == "write",
+        ),
         mods: Modifiers::default(),
         key_layout: Default::default(),
         suggestion: None,
@@ -328,6 +334,8 @@ struct AppState {
     wheel: pointer::Wheel,
     clicks: Option<(u32, (u16, u16), u8)>,
     hover: Option<links::Link>,
+    /// Pointer position and speed while a selection is dragged past an edge.
+    autoscroll: Option<((f64, f64), isize)>,
     mouse_button: Option<u8>,
     clipboard: clipboard::Clipboard,
     mods: Modifiers,

@@ -165,7 +165,7 @@ VulkanTerm sets `TERM=xterm-256color`. OpenSSH sends this value when it requests
 | Alt+C / R / W in Find | Toggle case sensitivity, regular expressions, or whole words |
 | Ctrl+Shift+A / J | Select all retained text in the focused pane or scroll to the nearest edge of the selection |
 | Ctrl+Shift+K | Clear the primary screen and scrollback, keeping the cursor line |
-| Ctrl+Shift+C / V | Copy or paste |
+| Ctrl+Shift+C / V | Copy or paste. Without a selection, programs that support it receive Ctrl+Shift+C |
 | Shift+Page Up / Page Down | Scroll through history. Shift+Home / End jumps to the top or bottom |
 | Ctrl+Shift+↑ / ↓ | Jump between prompts with OSC 133 integration |
 | Ctrl+Shift+N / T | Open a window or tab |
@@ -182,7 +182,7 @@ The tab bar appears when you open a second tab. Window controls follow the decor
 
 Right-click a pane to open its [context menu](docs/visual/context.png). Copy, paste, split in any direction, or clear the buffer. Use ↑ and ↓ to navigate, Enter to choose, and Esc to dismiss. When an application captures the mouse, use Shift+right-click for the terminal menu.
 
-Drag to select, double-click a word, or triple-click a line. Keep dragging after a double or triple click to extend by whole words or lines. Paths and addresses such as `user@host:/tmp/a-b` stay together. Scroll while dragging to select across multiple screens. On the main grid, selections follow text as it wraps on resize. If either endpoint falls out of retained history, the selection clears. Shift+click and Shift+Arrow extend a selection from its original anchor. In a single-line input dock with shell integration, Shift+Left and Shift+Right follow the cursor reported by the shell. Hold Shift to select when a terminal application captures the mouse. Ctrl+click opens HTTP(S) links with `xdg-open`.
+Drag to select, double-click a word, or triple-click a line. Keep dragging after a double or triple click to extend by whole words or lines. Paths and addresses such as `user@host:/tmp/a-b` stay together. Drag past the top or bottom edge, or scroll while dragging, to select across multiple screens. Selected text is ready to paste with the middle button. Press Ctrl+Shift+C to copy it to the clipboard, even if the program has redrawn the screen since. On the main grid, selections follow text as it wraps on resize. If the selected text changes or leaves the retained history, the highlight clears. Shift+click and Shift+Arrow extend a selection from its original anchor. In a single-line input dock with shell integration, Shift+Left and Shift+Right follow the cursor reported by the shell. Hold Shift to select when a terminal application captures the mouse. Ctrl+click opens HTTP(S) links with `xdg-open`.
 
 In full-screen programs such as `less`, scrolling sends arrow keys unless the program captures the mouse or disables alternate scrolling. In the shell, scrolling moves through the terminal history.
 
@@ -205,6 +205,12 @@ printf '\033]777;notify;Build finished;No warnings\033\\'
 VulkanTerm talks to the notification service of your desktop over D-Bus, so it needs no helper program. Clicking a notification returns to the tab and pane that sent it, if the compositor allows it. OSC 99 also supports updates, buttons, urgency, expiry and notifications shown only while you are looking elsewhere. Images sent by programs are ignored. Programs can also ask to be told when their pane gains or loses keyboard focus (DECSET 1004).
 
 Claude Code sends notifications only to terminals it recognizes. To turn them on in VulkanTerm, open `/config` in Claude Code and set **Local notifications** to Kitty.
+
+### Copying from programs
+
+Programs can copy text with OSC 52, including over SSH, but can never read the clipboard. Set `osc52 = "off"` under `[clipboard]` in the settings file to block it.
+
+In Claude Code, drag to select and press Ctrl+Shift+C. In its full-screen mode, Claude Code handles the mouse and copies on release. Hold Shift while dragging to use VulkanTerm's selection instead.
 
 ### Synchronized output
 

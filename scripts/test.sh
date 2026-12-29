@@ -38,7 +38,8 @@ report format clippy unit
 # The Sway tests use the binary without instrumentation, so they run before the e2e build.
 start sway cargo test --locked --release -p vulkanterm --test ime -- --ignored
 start notify cargo test --locked --release -p vulkanterm --test notify -- --ignored
-report sway notify
+start clipboard cargo test --locked --release -p vulkanterm --test clipboard -- --ignored
+report sway notify clipboard
 start wayland "${e2e[@]}" --ignored --test-threads=4 --skip wayland_vulkan
 report wayland
 start performance "${e2e[@]}" --ignored --exact wayland_vulkan

@@ -27,6 +27,14 @@ struct Presentation {
     status: Status,
 }
 
+/// Text that a program asked to copy with OSC 52, limited to 1 MiB each.
+#[derive(Default)]
+pub struct Copies {
+    pub clipboard: Option<String>,
+    pub primary: Option<String>,
+}
+const COPY_LIMIT: usize = 1024 * 1024;
+
 #[derive(Default)]
 struct Hooks {
     keyboards: [kitty::Stack; 2],
@@ -35,6 +43,7 @@ struct Hooks {
     title: Option<String>,
     replies: Vec<u8>,
     notifications: notify::Notifications,
+    copies: Copies,
     focus_events: bool,
     status: Status,
     started: Option<std::time::Instant>,
@@ -79,6 +88,23 @@ impl vt100::Callbacks for Hooks {
 
     fn osc_color(&mut self, _: &mut Screen, params: &[&[u8]], bel: bool) {
         self.colors.osc(params, bel, &mut self.replies);
+    }
+    // Reading the clipboard is not supported: any program, even a remote one, could spy on it.
+    fn copy_to_clipboard(&mut self, _: &mut Screen, target: &[u8], data: &[u8]) {
+        if data.len() > COPY_LIMIT.div_ceil(3) * 4 {
+            return;
+        }
+        let mut bytes = Vec::with_capacity(data.len() / 4 * 3);
+        notify::decode(data, &mut (0, 0), &mut bytes);
+        let Some(text) = String::from_utf8(bytes).ok().filter(|t| !t.is_empty()) else {
+            return;
+        };
+        if target.contains(&b'p') {
+            self.copies.primary = Some(text.clone());
+        }
+        if target.is_empty() || target.iter().any(|c| b"cs".contains(c)) {
+            self.copies.clipboard = Some(text);
+        }
     }
     fn audible_bell(&mut self, _: &mut Screen) {
         self.status.notice = "BEL".into();
@@ -515,6 +541,9 @@ impl Session {
     pub fn take_notifications(&mut self) -> Vec<notify::Request> {
         std::mem::take(&mut self.parser.callbacks_mut().notifications.queue)
     }
+    pub fn take_copies(&mut self) -> Copies {
+        std::mem::take(&mut self.parser.callbacks_mut().copies)
+    }
     /// Tell programs that asked for it (DECSET 1004) whether they have keyboard focus.
     pub fn report_focus(&mut self, focused: bool) {
         if self.parser.callbacks().focus_events {
@@ -886,6 +915,27 @@ mod tests {
             })
             .collect();
         assert_eq!(shown, [("Build", "done; 2 warnings"), ("a;b", "")]);
+    }
+    #[test]
+    fn programs_copy_text_but_never_read_it() {
+        let mut p = vt100::Parser::new_with_callbacks(5, 20, 0, Hooks::default());
+        let mut copy = |target: &str, data: &str| {
+            p.process(format!("\x1b]52;{target};{data}\x1b\\").as_bytes());
+            assert!(p.callbacks().replies.is_empty());
+            let copies = std::mem::take(&mut p.callbacks_mut().copies);
+            (copies.clipboard, copies.primary)
+        };
+        let text = || Some("cópia".to_owned());
+        for target in ["", "c", "s0"] {
+            assert_eq!(copy(target, "Y8OzcGlh"), (text(), None));
+        }
+        assert_eq!(copy("p", "Y8OzcGlh"), (None, text()));
+        assert_eq!(copy("pc", "Y8OzcGlh"), (text(), text()));
+        // Queries, empty text, invalid UTF-8 and text over the limit.
+        let long = "AAAA".repeat(COPY_LIMIT.div_ceil(3) + 1);
+        for data in ["?", "", "/w==", &long] {
+            assert_eq!(copy("c", data), (None, None));
+        }
     }
     #[test]
     fn alternate_scroll_can_be_queried_disabled_and_reset() {

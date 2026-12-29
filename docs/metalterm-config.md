@@ -98,7 +98,7 @@ A revisão [6a4306a](https://github.com/pioner92/metalterm/blob/6a4306a33ab287d3
 | `window.close_on_exit` | `true` | Ao vivo | Implementado, inclusive manter painel. W06 |
 | `window.confirm_close` | `"running"` | Ao vivo | `never`, `running`, `always`. W06 |
 | `window.bell` | `"off"` | Ao vivo | `off`, `audible`, `attention`, `visual`. N01 |
-| `clipboard.osc52` | `"write"` | Ao vivo | `off` ou `write`. Sem leitura. Definir a política local antes de habilitar escrita por programas. T06 |
+| `clipboard.osc52` | `"write"` | Ao vivo | Implementado: `off` ou `write`. Sem leitura. T06 |
 | `renderer.substitute_spinner` | `false` | Ao vivo | Substituição visual optativa do indicador Braille. D03 |
 
 ## Contrato de edição proposto para C01 e C02

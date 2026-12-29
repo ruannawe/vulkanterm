@@ -265,6 +265,20 @@ impl AppState {
         }
     }
 
+    /// Without a selection here, let a program that can tell Ctrl+Shift+C from
+    /// Ctrl+C copy its own.
+    fn forward_copy(&mut self, event: &KeyEvent) {
+        if self.settings.is_some() || self.active.overlay.mode != vt_ui::OverlayMode::None {
+            return;
+        }
+        let Some(session) = &self.active.session else {
+            return;
+        };
+        if let Some(bytes) = kitty_key(event, self.mods, session.kitty_flags(), &self.key_layout) {
+            self.send_input(&bytes);
+        }
+    }
+
     pub fn key(&mut self, mut event: KeyEvent) {
         let original = event.keysym;
         event.keysym = self.key_layout.shortcut(&event, self.mods);
@@ -426,6 +440,9 @@ impl SeatHandler for AppState {
             if let Some(manager) = &self.clipboard.manager {
                 self.clipboard.device = Some(manager.get_data_device(qh, &seat));
             }
+            if let Some(manager) = &self.clipboard.primary_manager {
+                self.clipboard.primary_device = Some(manager.get_selection_device(qh, &seat));
+            }
             match self.seat_state.get_keyboard_with_repeat(
                 qh,
                 &seat,
@@ -462,6 +479,7 @@ impl SeatHandler for AppState {
         }
         if cap == Capability::Keyboard && self.keyboard.as_ref().is_some_and(|(s, _)| s == &seat) {
             self.clipboard.device = None;
+            self.clipboard.primary_device = None;
             self.ime.detach();
             self.key_layout = Default::default();
             self.invalidate_grid();
@@ -499,14 +517,15 @@ impl KeyboardHandler for AppState {
         _: &QueueHandle<Self>,
         _: &WlKeyboard,
         _: &WlSurface,
-        _serial: u32,
+        serial: u32,
         _: &[u32],
         _: &[Keysym],
     ) {
         self.cursor.focused = true;
+        self.clipboard.serial = serial;
         #[cfg(feature = "e2e")]
         if let Some(probe) = &mut self.probe {
-            probe.enter_serial = Some(_serial);
+            probe.enter_serial = Some(serial);
         }
     }
     fn leave(
@@ -535,6 +554,7 @@ impl KeyboardHandler for AppState {
         serial: u32,
         event: KeyEvent,
     ) {
+        self.clipboard.serial = serial;
         if self.mods.ctrl
             && self.mods.shift
             && self.context.is_none()
@@ -543,7 +563,12 @@ impl KeyboardHandler for AppState {
             && self.ws.rename.is_none()
         {
             match self.key_layout.shortcut(&event, self.mods) {
-                Keysym::C | Keysym::c => return self.copy_selection(serial),
+                Keysym::C | Keysym::c => {
+                    if !self.copy_selection(serial) {
+                        self.forward_copy(&event);
+                    }
+                    return;
+                }
                 Keysym::V | Keysym::v => return self.request_paste(),
                 _ => {}
             }

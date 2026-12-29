@@ -81,6 +81,10 @@ A integração identifica continuações com uma marca invisível no PS2. Um she
 
 Execute `cargo test --locked --release -p vulkanterm --test notify -- --ignored`. O [teste em Rust](../crates/vt-app/tests/notify.rs) abre um D-Bus e um Sway privados e registra um serviço de notificações próprio. Ele confere OSC 9, 777 e 99, atualização, botões, expiração, avisos de foco (DECSET 1004), a volta à janela e à aba de origem ao clicar e a reconexão a um serviço reiniciado. Nenhuma notificação chega à sua sessão.
 
+## Seleção e cópia
+
+Execute `cargo test --locked --release -p vulkanterm --test clipboard -- --ignored`. O [teste em Rust](../crates/vt-app/tests/clipboard.rs) cria um mouse virtual em um Sway privado. Ele confere copiar, colar com o botão do meio, soltar o botão fora da grade, arrastar além da borda, copiar depois que o programa redesenha a tela, Shift com o mouse capturado, o envio de Ctrl+Shift+C ao programa e OSC 52 permitido, desativado e sem leitura. A área de transferência da sua sessão não é usada.
+
 ## Redimensionamento durante a saída
 
 O cenário `resize_during_output` usa o Weston em modo desktop. O aplicativo começa com 464 × 326 pixels lógicos e uma grade de 48 colunas e 14 linhas. O teste seleciona a primeira linha do histórico e mantém o mesmo processo em primeiro plano enquanto o Weston alterna dez vezes entre os estados de janela normal e maximizada.

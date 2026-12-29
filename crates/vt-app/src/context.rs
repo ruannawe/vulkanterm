@@ -72,7 +72,7 @@ impl AppState {
     pub fn menu_enabled(&self, action: Action) -> bool {
         match action {
             Copy => {
-                self.active.selection.present()
+                self.active.selection.copyable()
                     && self.clipboard.manager.is_some()
                     && self.clipboard.device.is_some()
             }
@@ -102,7 +102,9 @@ impl AppState {
         self.context = None;
         self.invalidate_grid();
         match action.filter(|a| self.menu_enabled(*a)) {
-            Some(Copy) => self.copy_selection(serial),
+            Some(Copy) => {
+                self.copy_selection(serial);
+            }
             Some(Paste) => self.request_paste(),
             Some(Right) => self.open_pane(Some(true)),
             Some(Left) => self.open_side(Some(true), true),

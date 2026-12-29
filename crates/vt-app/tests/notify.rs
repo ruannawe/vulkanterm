@@ -1,38 +1,18 @@
 //! Desktop notifications against a test service on a private bus and compositor.
+mod session;
+use session::{command, wait, Pane, Process, Session};
 use std::{
     collections::HashMap,
     fs,
-    io::Write,
-    os::unix::{fs::PermissionsExt, net::UnixStream},
-    path::{Path, PathBuf},
-    process::{Child, Command},
+    os::unix::net::UnixStream,
     sync::{Arc, Mutex},
     thread::sleep,
-    time::{Duration, Instant},
+    time::Duration,
 };
 use zbus::zvariant::{OwnedValue, Value};
 
 const NAME: &str = "org.freedesktop.Notifications";
 const PATH: &str = "/org/freedesktop/Notifications";
-
-struct Process(Child);
-impl Drop for Process {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
-
-fn wait<T>(label: &str, mut poll: impl FnMut() -> Option<T>) -> T {
-    let start = Instant::now();
-    loop {
-        if let Some(value) = poll() {
-            return value;
-        }
-        assert!(start.elapsed() < Duration::from_secs(8), "timeout: {label}");
-        sleep(Duration::from_millis(10));
-    }
-}
 
 #[derive(Debug)]
 struct Call {
@@ -94,46 +74,11 @@ impl Service {
     }
 }
 
-/// What the program in a pane received, and a way to make it write to the terminal.
-struct Pane(PathBuf, usize);
-impl Pane {
-    fn open(root: &Path, number: usize) -> Self {
-        let dir = root.join(format!("pane{number}"));
-        wait("pane", || dir.join("ready").exists().then_some(()));
-        Self(dir, 0)
-    }
-    fn print(&self, text: &str) {
-        let mut out = fs::OpenOptions::new()
-            .write(true)
-            .open(self.0.join("output"))
-            .unwrap();
-        out.write_all(text.as_bytes()).unwrap();
-    }
-    fn expect(&mut self, text: &str) {
-        let received = || fs::read(self.0.join("input")).unwrap_or_default();
-        let start = Instant::now();
-        loop {
-            let all = received();
-            let new = &all[self.1.min(all.len())..];
-            if new == text.as_bytes() {
-                self.1 = all.len();
-                return;
-            }
-            assert!(
-                start.elapsed() < Duration::from_secs(8) && text.as_bytes().starts_with(new),
-                "expected {text:?}, received {:?}",
-                String::from_utf8_lossy(new)
-            );
-            sleep(Duration::from_millis(10));
-        }
-    }
-}
-
 #[test]
 #[ignore = "requires Sway, dbus-daemon, wtype and Vulkan"]
 fn desktop_notifications() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path();
+    let session = Session::start();
+    let root = session.root();
     let address = format!("unix:path={}", root.join("bus").display());
     fs::write(
         root.join("bus.conf"),
@@ -143,51 +88,13 @@ fn desktop_notifications() {
         ),
     )
     .unwrap();
-    let sway_socket = root.join("sway.sock");
-    let cmd = |exe: &str| {
-        let mut c = Command::new(exe);
-        for key in ["DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET"] {
-            c.env_remove(key);
-        }
-        for key in ["CONFIG", "CACHE", "DATA", "STATE"] {
-            c.env_remove(format!("XDG_{key}_HOME"));
-        }
-        c.current_dir(root)
-            .env("HOME", root)
-            .env("XDG_RUNTIME_DIR", root)
-            .env("XDG_DATA_DIRS", root.join("share"))
-            .env("SWAYSOCK", &sway_socket)
-            .env("DBUS_SESSION_BUS_ADDRESS", &address)
-            .env("SHELL", root.join("shell"))
-            .env("RUST_LOG", "warn");
-        c
-    };
     let icons = root.join("share/icons/hicolor/scalable/apps");
     fs::create_dir_all(&icons).unwrap();
     fs::write(icons.join("vulkanterm.svg"), "").unwrap();
     fs::write(icons.join("mail.svg"), "").unwrap();
 
-    // Record input and copy everything from a pipe to the terminal.
-    fs::write(
-        root.join("shell"),
-        format!(
-            r#"#!/bin/sh
-cd '{}'
-n=1; while ! mkdir pane$n 2>/dev/null; do n=$((n + 1)); done; cd pane$n
-stty raw -echo
-mkfifo output
-(while :; do cat output; done) &
-: > ready
-exec cat > input
-"#,
-            root.display()
-        ),
-    )
-    .unwrap();
-    fs::set_permissions(root.join("shell"), fs::Permissions::from_mode(0o755)).unwrap();
-
     let _bus = Process(
-        cmd("dbus-daemon")
+        command(root, "dbus-daemon")
             .args(["--nofork", "--config-file"])
             .arg(root.join("bus.conf"))
             .spawn()
@@ -213,41 +120,15 @@ exec cat > input
             .unwrap()
     };
 
-    fs::write(
-        root.join("sway.conf"),
-        "output * mode 800x480\nseat seat0 fallback true\nxwayland disable\nfocus_on_window_activation focus\n",
-    )
-    .unwrap();
-    let _sway = Process(
-        cmd("sway")
-            .env("WLR_BACKENDS", "headless")
-            .env("WLR_RENDERER", "gles2")
-            .arg("-c")
-            .arg(root.join("sway.conf"))
-            .spawn()
-            .unwrap(),
-    );
-    let socket = wait("compositor", || {
-        let entries = fs::read_dir(root).unwrap().flatten().map(|e| e.path());
-        entries.into_iter().find(|p| {
-            let name = p.file_name().unwrap().to_string_lossy();
-            name.starts_with("wayland-")
-                && p.extension().is_none()
-                && UnixStream::connect(p).is_ok()
-        })
-    });
-    let client = |exe: &str| {
-        let mut c = cmd(exe);
-        c.env("WAYLAND_DISPLAY", &socket);
-        c
-    };
-    let _keyboard = Process(client("wtype").args(["-s", "60000"]).spawn().unwrap());
     let workspace = |name: &str| {
-        let status = client("swaymsg").args(["-q", "workspace", name]).status();
+        let status = session
+            .client("swaymsg")
+            .args(["-q", "workspace", name])
+            .status();
         assert!(status.unwrap().success());
     };
-    let _terminal = Process(client(env!("CARGO_BIN_EXE_vulkanterm")).spawn().unwrap());
-    let mut pane = Pane::open(root, 1);
+    let _terminal = session.terminal();
+    let mut pane = Pane::open(&session, 1);
 
     // Programs that ask for it learn when the window loses and regains focus.
     sleep(Duration::from_millis(300));
@@ -329,7 +210,8 @@ exec cat > input
     pane.print("\x1b]99;o=invisible;Come back\x1b\\");
     action(next().id, "default");
     wait("urgent window", || {
-        let tree = client("swaymsg")
+        let tree = session
+            .client("swaymsg")
             .args(["-t", "get_tree", "-r"])
             .output()
             .unwrap();
@@ -348,7 +230,8 @@ exec cat > input
         "exec printf %s $XDG_ACTIVATION_TOKEN > '{}'",
         token.display()
     );
-    assert!(client("swaymsg")
+    assert!(session
+        .client("swaymsg")
         .args(["-q", &exec])
         .status()
         .unwrap()
@@ -370,9 +253,8 @@ exec cat > input
     pane.expect("\x1b[I");
 
     // A click also returns to the tab that sent the notification.
-    let keys = ["-M", "ctrl", "-M", "shift", "-k", "t"];
-    assert!(client("wtype").args(keys).status().unwrap().success());
-    let mut other = Pane::open(root, 2);
+    session.keys(&["-M", "ctrl", "-M", "shift", "-k", "t"]);
+    let mut other = Pane::open(&session, 2);
     other.print("\x1b[?1004h");
     pane.expect("\x1b[O");
     pane.print("\x1b]99;o=invisible;From the first tab\x1b\\");

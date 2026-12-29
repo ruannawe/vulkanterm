@@ -17,6 +17,21 @@ pub struct Config {
     pub shell: ShellConfig,
     pub colors: ColorsConfig,
     pub scroll: Scroll,
+    pub clipboard: ClipboardConfig,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct ClipboardConfig {
+    /// Whether programs may copy with OSC 52: `write` or `off`.
+    pub osc52: String,
+}
+impl Default for ClipboardConfig {
+    fn default() -> Self {
+        Self {
+            osc52: "write".into(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -176,6 +191,10 @@ impl Config {
             (
                 "motion.cursor_motion",
                 CURSORS.contains(&m.cursor_motion.as_str()),
+            ),
+            (
+                "clipboard.osc52",
+                ["write", "off"].contains(&cfg.clipboard.osc52.as_str()),
             ),
             (
                 "window.confirm_close",
@@ -396,6 +415,7 @@ pub fn watch(app: &super::AppState) -> Result<(), Box<dyn std::error::Error>> {
                             state.picker = None;
                             state.apply_colors();
                             state.scroll = c.scroll;
+                            state.clipboard.osc52 = c.clipboard.osc52 == "write";
                             for pane in std::iter::once(&mut state.active)
                                 .chain(state.ws.hidden.values_mut())
                             {

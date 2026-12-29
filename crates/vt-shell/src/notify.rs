@@ -266,7 +266,7 @@ pub fn clean(text: &str, limit: usize) -> String {
         .collect()
 }
 
-fn decode(input: &[u8], (acc, bits): &mut (u32, u8), out: &mut Vec<u8>) {
+pub(crate) fn decode(input: &[u8], (acc, bits): &mut (u32, u8), out: &mut Vec<u8>) {
     for &b in input {
         let value = match b {
             b'A'..=b'Z' => b - b'A',

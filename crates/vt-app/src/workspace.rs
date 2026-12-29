@@ -310,6 +310,12 @@ impl AppState {
                                 .handle
                                 .insert_idle(move |state| state.notify(id, requests));
                         }
+                        let copies = s.take_copies();
+                        if copies.clipboard.is_some() || copies.primary.is_some() {
+                            state
+                                .handle
+                                .insert_idle(move |state| state.program_copy(copies));
+                        }
                         let deadline = s.sync_deadline();
                         if let Some(until) = deadline {
                             state.next_sync =
@@ -346,9 +352,13 @@ impl AppState {
                                 state.mouse_button = None;
                                 state.scroll_slide = Default::default();
                             }
-                            pane.selection = Default::default();
+                            pane.selection.detach();
                         } else {
-                            pane.selection.prune(s.screen())
+                            pane.selection.prune(s.screen());
+                            // Halfway through a redraw the text may be missing for a moment.
+                            if deadline.is_none() {
+                                pane.selection.check(s.screen());
+                            }
                         }
                         if deadline.is_some() && previous == deadline {
                             return;

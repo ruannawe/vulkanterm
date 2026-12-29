@@ -1,12 +1,15 @@
 use crate::AppState;
 use smithay_client_toolkit::{
     delegate_pointer, delegate_shm,
+    reexports::calloop::timer::{TimeoutAction, Timer},
     seat::pointer::{
         AxisScroll, CursorIcon, PointerEvent, PointerEventKind, PointerHandler, BTN_LEFT,
+        BTN_MIDDLE,
     },
     shell::WaylandSurface,
     shm::{Shm, ShmHandler},
 };
+use std::time::Duration;
 use wayland_client::{protocol::wl_pointer::WlPointer, Connection, QueueHandle};
 
 // Row numbers span the entire retained buffer, independent of the viewport.
@@ -75,9 +78,33 @@ pub struct Selection {
     reversed: bool,
     dock_anchor: Option<Position>,
     range: Option<(Position, Position)>,
+    /// What the mouse selected, even if the program later writes over it.
+    text: Option<String>,
 }
 
 impl Selection {
+    fn dragging(&self) -> bool {
+        self.anchor.is_some() && !self.keyboard
+    }
+    pub fn copyable(&self) -> bool {
+        self.present() || self.text.is_some()
+    }
+    /// The selected rows are gone. Keep the text, so it can still be copied.
+    pub fn detach(&mut self) {
+        *self = Self {
+            text: self.text.take(),
+            ..Self::default()
+        };
+    }
+    /// Stop highlighting rows that no longer show the selected text.
+    pub fn check(&mut self, screen: &vt_shell::Screen) {
+        const ROWS: usize = 1000; // Keeps the comparison cheap while output streams.
+        if let (Some(text), Some((a, b))) = (&self.text, self.range) {
+            if b.0 - a.0 < ROWS && screen.selection_text(a, b).as_ref() != Some(text) {
+                self.detach();
+            }
+        }
+    }
     pub fn present(&self) -> bool {
         self.range.is_some()
     }
@@ -113,6 +140,7 @@ impl Selection {
         if self.present() && self.dock_anchor.is_none() {
             return false;
         }
+        self.text = None;
         let (row, col) = s.cursor_position();
         let Some(start) = s.input_start(row) else {
             return false;
@@ -176,7 +204,7 @@ impl Selection {
                 .range
                 .is_some_and(|(a, b)| !rows.contains(&a.0) || !rows.contains(&b.0))
         {
-            *self = Self::default();
+            self.detach();
         }
     }
     pub fn resize(
@@ -204,6 +232,9 @@ impl Selection {
     }
 
     pub fn text(&self, screen: &vt_shell::Screen) -> Option<String> {
+        if self.text.is_some() {
+            return self.text.clone();
+        }
         let (a, b) = self.range?;
         screen.selection_text(a, b)
     }
@@ -216,6 +247,7 @@ impl Selection {
             return false;
         }
         self.range = next;
+        self.text = None;
         true
     }
 }
@@ -297,6 +329,40 @@ impl AppState {
             self.invalidate_grid();
         }
         self.active.selection = Selection::default();
+    }
+
+    /// Scroll while a selection is held past the top (positive) or bottom edge.
+    fn autoscroll(&mut self, position: (f64, f64), rows: isize) {
+        if self.autoscroll.is_some() || rows != 0 {
+            let running = self.autoscroll.replace((position, rows)).is_some();
+            if running {
+                return;
+            }
+            const STEP: Duration = Duration::from_millis(30);
+            let timer = self
+                .handle
+                .insert_source(Timer::from_duration(STEP), |_, _, state| {
+                    let offset = |state: &Self| {
+                        let session = state.active.session.as_ref();
+                        session.map(|s| s.screen().scrollback())
+                    };
+                    let selecting = state.active.selection.dragging();
+                    if let Some((position, rows)) = state.autoscroll.filter(|_| selecting) {
+                        let before = offset(state);
+                        state.scroll_history(rows);
+                        if before != offset(state) {
+                            state.pointer_event(position, &PointerEventKind::Motion { time: 0 });
+                            return TimeoutAction::ToDuration(STEP);
+                        }
+                    }
+                    state.autoscroll = None;
+                    TimeoutAction::Drop
+                });
+            if let Err(err) = timer {
+                self.autoscroll = None;
+                tracing::warn!("selection scroll: {}", err.error);
+            }
+        }
     }
 
     pub fn scroll_history(&mut self, delta: isize) {
@@ -383,7 +449,17 @@ impl AppState {
             self.invalidate_grid();
             return;
         }
-        if position.1 < self.header_height() as f64 {
+        // Follow a selection anywhere, so releasing the button always finishes it.
+        let selecting = self.active.selection.dragging()
+            && matches!(
+                kind,
+                Motion { .. }
+                    | Release {
+                        button: BTN_LEFT,
+                        ..
+                    }
+            );
+        if !selecting && position.1 < self.header_height() as f64 {
             if let Press {
                 button: BTN_LEFT,
                 serial,
@@ -395,15 +471,18 @@ impl AppState {
             return;
         }
         if position.1 >= self.logical_height as f64 - crate::grid::FOOTER as f64
+            && !selecting
             && !matches!(kind, Release { .. } | Leave { .. })
         {
             return;
         }
-        let Some((id, area)) =
-            self.ws.layout(grid.area()).into_iter().find(|(_, a)| {
-                pos.1 >= a.x && pos.1 < a.x + a.w && pos.0 >= a.y && pos.0 < a.y + a.h
-            })
-        else {
+        let current = self.ws.id();
+        let Some((id, area)) = self.ws.layout(grid.area()).into_iter().find(|(id, a)| {
+            if selecting {
+                return *id == current;
+            }
+            pos.1 >= a.x && pos.1 < a.x + a.w && pos.0 >= a.y && pos.0 < a.y + a.h
+        }) else {
             if matches!(
                 kind,
                 Press {
@@ -422,8 +501,8 @@ impl AppState {
                 return;
             }
         }
-        pos.0 -= area.y;
-        pos.1 -= area.x;
+        pos.0 = pos.0.saturating_sub(area.y);
+        pos.1 = pos.1.saturating_sub(area.x);
         let Some(session) = &self.active.session else {
             return;
         };
@@ -431,9 +510,8 @@ impl AppState {
         let view = grid.view(area, session, self.window_pixels());
         let area = view.area;
         let py = (position.1 * grid.scale as f64) as i32;
-        if py >= view.bounds[3] - (crate::grid::FOOTER as f32 * grid.scale) as i32
-            && !matches!(kind, Release { .. } | Leave { .. })
-        {
+        let footer = view.bounds[3] - (crate::grid::FOOTER as f32 * grid.scale) as i32;
+        if py >= footer && !selecting && !matches!(kind, Release { .. } | Leave { .. }) {
             return;
         }
         if view.dock.is_some()
@@ -464,6 +542,7 @@ impl AppState {
             pos.1 = pos.1.saturating_sub(1);
         }
         if self.mods.ctrl
+            && !selecting
             && screen.mouse_protocol_mode() == vt_shell::MouseProtocolMode::None
             && matches!(
                 kind,
@@ -485,7 +564,8 @@ impl AppState {
         }
         use vt_shell::{MouseProtocolEncoding as E, MouseProtocolMode as M};
         let mode = screen.mouse_protocol_mode();
-        if !self.mods.shift && mode != M::None {
+        if !self.mods.shift && !selecting && mode != M::None {
+            let mut pressed = false;
             let (button, release) = match kind {
                 Press { button, .. } => {
                     let b = match *button {
@@ -495,6 +575,7 @@ impl AppState {
                         _ => return,
                     };
                     self.mouse_button = Some(b);
+                    pressed = true;
                     (b, false)
                 }
                 Release { .. } => {
@@ -546,6 +627,9 @@ impl AppState {
                 _ => return,
             };
             let _ = self.active.session.as_mut().unwrap().send(&bytes);
+            if pressed {
+                self.clear_selection();
+            }
             return;
         }
         if let Press {
@@ -564,6 +648,12 @@ impl AppState {
             ));
             self.invalidate_grid();
             return;
+        }
+        if let Press {
+            button: BTN_MIDDLE, ..
+        } = kind
+        {
+            return self.paste_primary();
         }
         let start = if screen.is_prompt(pos.0) {
             view.input(screen, pos.0)
@@ -624,7 +714,7 @@ impl AppState {
             Motion { .. }
             | Release {
                 button: BTN_LEFT, ..
-            } if !self.active.selection.keyboard && self.active.selection.anchor.is_some() => {
+            } if selecting => {
                 let sel = &mut self.active.selection;
                 let before = sel.range;
                 if let (Some(a), Some(b)) = (sel.anchor, sel.span_end) {
@@ -632,15 +722,31 @@ impl AppState {
                         let head = (mark.0, lo);
                         sel.reversed = head < a;
                         sel.range = Some((a.min(head), b.max((mark.0, hi))));
+                        sel.text = None;
                     }
                 } else if sel.anchor != Some(mark) || sel.range.is_some() {
                     sel.extend(mark);
                 }
-                if matches!(kind, Release { .. }) {
+                let changed = before != sel.range;
+                if let Release { serial, .. } = kind {
                     sel.anchor = None;
                     sel.span_end = None;
+                    let text = sel.text(screen).filter(|t| !t.is_empty());
+                    sel.text.clone_from(&text);
+                    if let Some(text) = text {
+                        self.set_primary(text.into(), *serial);
+                    }
+                } else if !screen.alternate_screen() {
+                    let bottom = view.dock.map_or(footer, |_| view.rule);
+                    let distance = if py < view.bounds[1] {
+                        view.bounds[1] - py
+                    } else {
+                        (bottom - 1 - py).min(0)
+                    };
+                    let rows = distance / view.pitch + distance.signum();
+                    self.autoscroll(position, rows as isize);
                 }
-                if before != sel.range {
+                if changed {
                     self.invalidate_grid();
                 }
             }
@@ -685,6 +791,11 @@ impl PointerHandler for AppState {
         events: &[PointerEvent],
     ) {
         for event in events {
+            if let PointerEventKind::Press { serial, .. }
+            | PointerEventKind::Release { serial, .. } = event.kind
+            {
+                self.clipboard.serial = serial;
+            }
             if &event.surface != self.window.wl_surface() {
                 continue;
             }

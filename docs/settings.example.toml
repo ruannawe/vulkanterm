@@ -49,3 +49,6 @@ reduce_motion = "system" # off, on, system
 
 [scroll]
 smooth = true
+
+[clipboard]
+osc52 = "write" # write, off. Programas podem copiar, nunca ler a área de transferência
