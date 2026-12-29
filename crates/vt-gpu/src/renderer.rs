@@ -194,26 +194,12 @@ impl GpuRenderer {
         }
     }
 
-    /// Submits a single frame clearing the window to `background`.
-    ///
-    /// Called only when the window is dirty (event-driven Zero Idle Frames).
-    pub fn render_clear(&mut self, background: RgbaColor) -> Result<(), GpuError> {
-        self.render(background, None)
-    }
-
+    /// Submits a single frame. Called only when the window is dirty (event-driven Zero Idle Frames).
     pub fn render_text(
         &mut self,
         background: RgbaColor,
         foreground: RgbaColor,
         batch: &TextBatch,
-    ) -> Result<(), GpuError> {
-        self.render(background, Some((foreground, batch)))
-    }
-
-    fn render(
-        &mut self,
-        background: RgbaColor,
-        text: Option<(RgbaColor, &TextBatch)>,
     ) -> Result<(), GpuError> {
         if self.desired_extent.is_empty() {
             return Ok(());
@@ -233,21 +219,16 @@ impl GpuRenderer {
                 .wait_for_fences(&[frame_fence], true, u64::MAX)?;
 
             let sc = self.swapchain.as_ref().expect("swapchain ensured above");
-            if let Some((foreground, batch)) = text {
-                if self.text.is_none() {
-                    self.text = Some(TextPipeline::new(&self.device, sc, self.frames.len())?);
-                }
-                let properties = self
-                    .instance
-                    .get_physical_device_memory_properties(self.physical_device);
-                self.text.as_mut().unwrap().prepare(
-                    frame_idx,
-                    &properties,
-                    sc,
-                    batch,
-                    foreground,
-                )?;
+            if self.text.is_none() {
+                self.text = Some(TextPipeline::new(&self.device, sc, self.frames.len())?);
             }
+            let properties = self
+                .instance
+                .get_physical_device_memory_properties(self.physical_device);
+            self.text
+                .as_mut()
+                .unwrap()
+                .prepare(frame_idx, &properties, sc, batch, foreground)?;
             let swapchain_handle = sc.swapchain;
 
             let (image_index, suboptimal) = match self.swapchain_loader.acquire_next_image(
@@ -259,7 +240,7 @@ impl GpuRenderer {
                 Ok(pair) => pair,
                 Err(vk::Result::ERROR_OUT_OF_DATE_KHR) => {
                     self.swapchain_dirty = true;
-                    return self.render(background, text);
+                    return self.render_text(background, foreground, batch);
                 }
                 Err(err) => return Err(err.into()),
             };
@@ -298,7 +279,7 @@ impl GpuRenderer {
                 &rp_begin,
                 vk::SubpassContents::INLINE,
             );
-            if let (Some(pipeline), Some((_, batch))) = (&self.text, text) {
+            if let Some(pipeline) = &self.text {
                 pipeline.draw(command_buffer, frame_idx, batch.glyphs().len() as u32);
             }
             self.device.cmd_end_render_pass(command_buffer);
