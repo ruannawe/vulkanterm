@@ -2,7 +2,7 @@
 
 ## Instalação atual
 
-Os [comandos de instalação](../README.md#install) usam um arquivo local. O [workflow Linux packages](../.github/workflows/packages.yml) compila uma vez para Linux x86-64 no Ubuntu 22.04 e usa esse binário em todos os pacotes. A revisão do pacote acompanha o número da execução. Os pacotes e o arquivo `SHA256SUMS` estão disponíveis na [release pública v0.1.7](https://github.com/ruannawe/vulkanterm/releases/tag/v0.1.7) sem login.
+Os [comandos de instalação](../README.md#install) usam um arquivo local. O [workflow Linux packages](../.github/workflows/packages.yml) compila uma vez para Linux x86-64 no Ubuntu 22.04 e usa esse binário em todos os pacotes. A revisão do pacote acompanha o número da execução. Os pacotes e o arquivo `SHA256SUMS` estão disponíveis na [release pública v0.1.8](https://github.com/ruannawe/vulkanterm/releases/tag/v0.1.8) sem login.
 
 | Pacote | Validação automatizada | Remoção |
 |---|---|---|
